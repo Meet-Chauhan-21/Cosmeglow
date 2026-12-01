@@ -294,9 +294,9 @@ const uploadImage = async (req, res) => {
       {
         folder: folder,
         resource_type: 'image',
-        quality: isBanner ? 'auto:eco' : 'auto:good',
+        quality: 'auto:good',
         fetch_format: 'auto',
-        transformation: isBanner ? [{ width: 1600, crop: 'limit' }] : undefined
+        transformation: isBanner ? [{ width: 1920, crop: 'limit' }] : undefined
       },
       (error, result) => {
         if (error) {

@@ -9,6 +9,7 @@ const productController = require('../controller/admin/product.controller');
 const orderController = require('../controller/admin/order.controller');
 const userController = require('../controller/admin/user.controller');
 const shipmentController = require('../controller/admin/shipment.controller');
+const reviewController = require('../controller/admin/review.controller');
 
 // Configure Multer
 const storage = multer.memoryStorage();
@@ -119,6 +120,11 @@ router.post('/orders/:id/schedule-pickup', shipmentController.schedulePickup);
 router.post('/orders/:id/generate-invoice', shipmentController.generateInvoice);
 router.post('/orders/:id/refresh-status', shipmentController.refreshStatus);
 router.post('/orders/:id/cancel-shipment', shipmentController.cancelShipment);
+
+// Review moderation endpoints
+router.get('/reviews', reviewController.getAllReviews);
+router.post('/reviews/bulk-delete', reviewController.bulkDeleteReviews);
+router.delete('/reviews/:id', reviewController.deleteReview);
 
 // User endpoints
 router.get('/users', userController.getAllUsers);

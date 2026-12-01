@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { useParams, Link, useNavigate, useLocation } from 'react-router-dom';
 import SEO, { ensureAbsoluteUrl } from '../components/common/SEO';
-import { Star, Heart, ShoppingBag, Plus, Minus, ArrowLeft, Zap } from 'lucide-react';
+import { Star, Heart, ShoppingBag, Plus, Minus, ArrowLeft, Zap, Camera, X, Loader2 } from 'lucide-react';
 import { toast } from 'sonner';
 import Navbar from '../components/layout/Navbar';
 import Footer from '../components/layout/Footer';
@@ -14,6 +14,9 @@ import { API_BASE_URL } from '../config';
 import { VideoPlayer } from '../util/video.util';
 import { fetchPublicProductById } from '../services/products';
 import { trackViewContent } from '../util/metaPixel';
+import { compressImage } from '../util/image.util';
+import UserAvatar from '../components/common/UserAvatar';
+import ImageLightbox from '../components/common/ImageLightbox';
 import type { Product } from '../types';
 
 const renderVideoPlayer = (url: string) => {
@@ -37,8 +40,14 @@ interface Review {
   rating: number;
   title: string;
   content: string;
+  images?: string[];
+  /** Author's current profile photo ('' when none) */
+  userAvatar?: string;
   createdAt: string;
 }
+
+const MAX_REVIEW_PHOTOS = 5;
+const REVIEW_PHOTO_TYPES = ['image/jpeg', 'image/jpg', 'image/png', 'image/webp'];
 
 interface ReviewsData {
   reviews: Review[];
@@ -113,9 +122,16 @@ const ProductDetailContent: React.FC = () => {
   const [reviewsData, setReviewsData] = useState<ReviewsData | null>(null);
   const [reviewsLoading, setReviewsLoading] = useState(false);
   const [showReviewForm, setShowReviewForm] = useState(false);
-  const [newReview, setNewReview] = useState({ rating: 5, title: '', content: '' });
+  const [newReview, setNewReview] = useState<{ rating: number; title: string; content: string; images: string[] }>({
+    rating: 5,
+    title: '',
+    content: '',
+    images: [],
+  });
   const [submitLoading, setSubmitLoading] = useState(false);
+  const [uploadingPhotos, setUploadingPhotos] = useState(false);
   const [hoverRating, setHoverRating] = useState(0);
+  const [lightbox, setLightbox] = useState<{ images: string[]; index: number } | null>(null);
 
   const storeProduct = products.find((p) => p.id === id);
   const product = fetchedProduct || storeProduct;
@@ -176,6 +192,45 @@ const ProductDetailContent: React.FC = () => {
     fetchReviews();
   }, [id]);
 
+  const handleReviewPhotos = async (files: FileList | null) => {
+    if (!files || files.length === 0) return;
+    if (!accessToken) {
+      toast.error('Please log in to add photos.');
+      return;
+    }
+    const room = MAX_REVIEW_PHOTOS - newReview.images.length;
+    if (files.length > room) {
+      toast.info(`You can add up to ${MAX_REVIEW_PHOTOS} photos per review.`);
+    }
+    setUploadingPhotos(true);
+    for (const file of Array.from(files).slice(0, Math.max(room, 0))) {
+      if (!REVIEW_PHOTO_TYPES.includes(file.type)) {
+        toast.error(`${file.name}: please choose a JPG, PNG or WEBP image.`);
+        continue;
+      }
+      if (file.size > 10 * 1024 * 1024) {
+        toast.error(`${file.name}: image must be less than 10MB.`);
+        continue;
+      }
+      try {
+        const optimized = await compressImage(file, 1200, 0.85);
+        const body = new FormData();
+        body.append('image', optimized);
+        const res = await fetch(`${API_BASE_URL}/products/reviews/upload-image`, {
+          method: 'POST',
+          headers: { Authorization: `Bearer ${accessToken}` },
+          body,
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok || !data.url) throw new Error(data.message || 'Photo upload failed');
+        setNewReview((r) => ({ ...r, images: [...r.images, data.url].slice(0, MAX_REVIEW_PHOTOS) }));
+      } catch (err) {
+        toast.error(err instanceof Error ? err.message : 'Photo upload failed.');
+      }
+    }
+    setUploadingPhotos(false);
+  };
+
   const handleSubmitReview = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!accessToken) {
@@ -202,7 +257,7 @@ const ProductDetailContent: React.FC = () => {
       }
       toast.success('Review submitted successfully!');
       setShowReviewForm(false);
-      setNewReview({ rating: 5, title: '', content: '' });
+      setNewReview({ rating: 5, title: '', content: '', images: [] });
       // Re-fetch reviews
       const updated = await fetch(`${API_BASE_URL}/products/${id}/reviews`);
       if (updated.ok) setReviewsData(await updated.json());
@@ -879,9 +934,59 @@ const ProductDetailContent: React.FC = () => {
                       />
                     </div>
 
+                    {/* Photo upload */}
+                    <div>
+                      <label className="block text-xs font-semibold text-gray-500 uppercase tracking-wider mb-2 font-display">
+                        Add Photos{' '}
+                        <span className="normal-case tracking-normal font-normal text-gray-400">
+                          (optional, up to {MAX_REVIEW_PHOTOS})
+                        </span>
+                      </label>
+                      <div className="flex flex-wrap gap-3">
+                        {newReview.images.map((url, i) => (
+                          <div key={url} className="relative w-20 h-20 rounded-xl overflow-hidden border border-border-gray/50 bg-slate-50">
+                            <img src={url} alt={`Review photo ${i + 1}`} className="w-full h-full object-cover" />
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setNewReview((r) => ({ ...r, images: r.images.filter((_, idx) => idx !== i) }))
+                              }
+                              className="absolute top-1 right-1 w-5 h-5 rounded-full bg-black/60 hover:bg-black/80 text-white flex items-center justify-center cursor-pointer"
+                              aria-label="Remove photo"
+                            >
+                              <X size={12} />
+                            </button>
+                          </div>
+                        ))}
+                        {newReview.images.length < MAX_REVIEW_PHOTOS && (
+                          <label
+                            className={`w-20 h-20 rounded-xl border-2 border-dashed border-border-gray/70 hover:border-primary text-gray-400 hover:text-primary flex flex-col items-center justify-center gap-1 transition ${
+                              uploadingPhotos ? 'cursor-wait' : 'cursor-pointer'
+                            }`}
+                          >
+                            {uploadingPhotos ? <Loader2 size={18} className="animate-spin" /> : <Camera size={18} />}
+                            <span className="text-[10px] font-semibold font-sans">
+                              {uploadingPhotos ? 'Uploading' : 'Add Photo'}
+                            </span>
+                            <input
+                              type="file"
+                              accept="image/jpeg,image/png,image/webp"
+                              multiple
+                              className="hidden"
+                              disabled={uploadingPhotos}
+                              onChange={(e) => {
+                                handleReviewPhotos(e.target.files);
+                                e.target.value = '';
+                              }}
+                            />
+                          </label>
+                        )}
+                      </div>
+                    </div>
+
                     <button
                       type="submit"
-                      disabled={submitLoading}
+                      disabled={submitLoading || uploadingPhotos}
                       className="px-8 py-3 bg-primary hover:bg-primary-light text-white font-display font-semibold text-sm rounded-full transition-all shadow-md hover:shadow-lg cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed"
                     >
                       {submitLoading ? 'Submitting...' : 'Submit Review'}
@@ -899,25 +1004,45 @@ const ProductDetailContent: React.FC = () => {
                   <div className="max-w-3xl mx-auto space-y-6">
                     {reviewsData.reviews.map((review) => (
                       <div key={review._id} className="border border-slate-200/90 rounded-2xl p-5 sm:p-6 bg-white shadow-2xs hover:shadow-xs transition-shadow">
-                        <div className="flex items-start justify-between gap-4 mb-3">
-                          <div>
-                            <div className="flex gap-0.5 mb-1">
-                              {renderStars(review.rating, 14)}
+                        <div className="flex items-start gap-3.5">
+                          <UserAvatar name={review.userName} src={review.userAvatar} className="w-11 h-11 text-sm" />
+                          <div className="flex-1 min-w-0">
+                            <div className="flex items-start justify-between gap-3">
+                              <div className="min-w-0">
+                                <p className="text-sm font-semibold text-dark font-display truncate">{review.userName}</p>
+                                <div className="flex gap-0.5 mt-1">{renderStars(review.rating, 13)}</div>
+                              </div>
+                              <p className="text-xs text-gray-400 font-sans flex-shrink-0">
+                                {new Date(review.createdAt).toLocaleDateString('en-IN', {
+                                  day: 'numeric',
+                                  month: 'short',
+                                  year: 'numeric',
+                                })}
+                              </p>
                             </div>
-                            <p className="font-display font-semibold text-dark text-sm">{review.title}</p>
-                          </div>
-                          <div className="text-right flex-shrink-0">
-                            <p className="text-xs font-semibold text-dark/80 font-sans">{review.userName}</p>
-                            <p className="text-xs text-gray-400 font-sans mt-0.5">
-                              {new Date(review.createdAt).toLocaleDateString('en-IN', {
-                                day: 'numeric',
-                                month: 'short',
-                                year: 'numeric',
-                              })}
-                            </p>
+                            {review.title && (
+                              <p className="font-display font-semibold text-dark text-sm mt-3">{review.title}</p>
+                            )}
+                            {review.content && (
+                              <p className="text-sm text-gray-600 font-sans leading-relaxed mt-1">{review.content}</p>
+                            )}
+                            {review.images && review.images.length > 0 && (
+                              <div className="flex flex-wrap gap-2 mt-3">
+                                {review.images.map((img, i) => (
+                                  <button
+                                    key={img}
+                                    type="button"
+                                    onClick={() => setLightbox({ images: review.images || [], index: i })}
+                                    className="w-20 h-20 sm:w-24 sm:h-24 rounded-xl overflow-hidden border border-border-gray/40 bg-slate-50 cursor-zoom-in hover:opacity-90 transition"
+                                    aria-label={`View photo ${i + 1} from ${review.userName}`}
+                                  >
+                                    <img src={img} alt="" className="w-full h-full object-cover" loading="lazy" />
+                                  </button>
+                                ))}
+                              </div>
+                            )}
                           </div>
                         </div>
-                        <p className="text-sm text-gray-600 font-sans leading-relaxed">{review.content}</p>
                       </div>
                     ))}
                   </div>
@@ -925,6 +1050,15 @@ const ProductDetailContent: React.FC = () => {
               </>
             )}
           </div>
+
+          {lightbox && (
+            <ImageLightbox
+              images={lightbox.images}
+              index={lightbox.index}
+              onIndexChange={(index) => setLightbox((lb) => (lb ? { ...lb, index } : lb))}
+              onClose={() => setLightbox(null)}
+            />
+          )}
 
           {/* Similar Products Recommendation row — hidden when there is no other product */}
           {displaySimilar.length > 0 && (

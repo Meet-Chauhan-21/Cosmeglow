@@ -113,6 +113,8 @@ const getSettings = async (req, res) => {
     const payload = settings.toObject ? settings.toObject() : settings;
     payload.shopBanners = Array.isArray(payload.shopBanners) ? payload.shopBanners.filter(Boolean) : [];
     payload.shopBanner = payload.shopBanner || payload.shopBanners[0] || '';
+    payload.mobileBanners = Array.isArray(payload.mobileBanners) ? payload.mobileBanners.filter(Boolean) : [];
+    payload.shopMobileBanners = Array.isArray(payload.shopMobileBanners) ? payload.shopMobileBanners.filter(Boolean) : [];
     return res.status(200).json({ settings: payload });
   } catch (error) {
     console.error('Admin Get Settings Error:', error);
@@ -148,8 +150,10 @@ const updateSettings = async (req, res) => {
       enableFreeDeliveryThreshold,
       freeDeliveryThreshold,
       banners,
+      mobileBanners,
       shopBanner,
-      shopBanners
+      shopBanners,
+      shopMobileBanners
     } = req.body;
 
     let settings = await Settings.findOne();
@@ -179,6 +183,14 @@ const updateSettings = async (req, res) => {
     settings.enableFreeDeliveryThreshold = enableFreeDeliveryThreshold !== undefined ? enableFreeDeliveryThreshold : settings.enableFreeDeliveryThreshold;
     settings.freeDeliveryThreshold = freeDeliveryThreshold !== undefined ? freeDeliveryThreshold : settings.freeDeliveryThreshold;
     settings.banners = banners !== undefined ? banners : settings.banners;
+    if (mobileBanners !== undefined) {
+      settings.mobileBanners = Array.isArray(mobileBanners) ? mobileBanners.filter(Boolean) : [];
+      settings.markModified('mobileBanners');
+    }
+    if (shopMobileBanners !== undefined) {
+      settings.shopMobileBanners = Array.isArray(shopMobileBanners) ? shopMobileBanners.filter(Boolean) : [];
+      settings.markModified('shopMobileBanners');
+    }
     settings.shopBanner = shopBanner !== undefined ? shopBanner : settings.shopBanner;
     if (shopBanners !== undefined) {
       settings.shopBanners = Array.isArray(shopBanners) ? shopBanners.filter(Boolean) : [];
@@ -192,6 +204,8 @@ const updateSettings = async (req, res) => {
     const payload = updated.toObject ? updated.toObject() : updated;
     payload.shopBanners = Array.isArray(payload.shopBanners) ? payload.shopBanners.filter(Boolean) : [];
     payload.shopBanner = payload.shopBanner || payload.shopBanners[0] || '';
+    payload.mobileBanners = Array.isArray(payload.mobileBanners) ? payload.mobileBanners.filter(Boolean) : [];
+    payload.shopMobileBanners = Array.isArray(payload.shopMobileBanners) ? payload.shopMobileBanners.filter(Boolean) : [];
     return res.status(200).json({ message: 'Settings updated successfully', settings: payload });
   } catch (error) {
     console.error('Admin Update Settings Error:', error);

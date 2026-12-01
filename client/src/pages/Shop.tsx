@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useMemo, useRef } from 'react';
-import BannerSlider, { type BannerSlide } from '../components/common/BannerSlider';
+import ResponsiveBanner from '../components/common/ResponsiveBanner';
 import { Link, useSearchParams } from 'react-router-dom';
 import SEO from '../components/common/SEO';
 import { motion, AnimatePresence } from 'framer-motion';
@@ -326,40 +326,20 @@ export const Shop: React.FC = () => {
     { id: 'newest', label: 'New Arrivals' },
   ];
 
-  // Auto-scrolling shop banners managed from admin
-  const shopBannersList = useMemo(() => {
-    if (settings.shopBanners && settings.shopBanners.length > 0) {
-      return settings.shopBanners.filter(Boolean);
-    }
-    if (settings.shopBanner) {
-      return [settings.shopBanner];
-    }
-    return [];
-  }, [settings.shopBanners, settings.shopBanner]);
+  // Auto-scrolling shop banners managed from admin (separate phone banners optional)
+  const shopBannersList =
+    settings.shopBanners && settings.shopBanners.length > 0
+      ? settings.shopBanners.filter(Boolean)
+      : settings.shopBanner
+        ? [settings.shopBanner]
+        : [];
+  const shopMobileBannersList = (settings.shopMobileBanners || []).filter(Boolean);
 
-  const shopSlides: BannerSlide[] = useMemo(
-    () =>
-      shopBannersList.map((bannerUrl, idx) => ({
-        key: `${idx}-${bannerUrl}`,
-        content: (
-          <img
-            src={bannerUrl}
-            alt={`Shop Banner ${idx + 1}`}
-            className="w-full h-full object-cover object-center pointer-events-none"
-            loading="eager"
-            decoding="async"
-            draggable={false}
-            fetchPriority={idx === 0 ? 'high' : 'auto'}
-          />
-        )
-      })),
-    [shopBannersList]
-  );
-
-  const shopBannerSection = shopSlides.length > 0 && (
-    <BannerSlider
-      slides={shopSlides}
-      heightClassName="h-36 sm:h-56 md:h-72 lg:h-80"
+  const shopBannerSection = (shopBannersList.length > 0 || shopMobileBannersList.length > 0) && (
+    <ResponsiveBanner
+      desktop={shopBannersList.length > 0 ? shopBannersList : shopMobileBannersList}
+      mobile={shopMobileBannersList}
+      altPrefix="Shop Banner"
       autoplayMs={3000}
       pauseOnHover={false}
       showArrows={false}

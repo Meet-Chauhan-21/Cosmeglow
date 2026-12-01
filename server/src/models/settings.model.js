@@ -82,11 +82,21 @@ const settingsSchema = new mongoose.Schema(
         'https://images.unsplash.com/photo-1512290923902-8a9f81dc236c?q=80&w=1200&auto=format&fit=crop'
       ]
     },
+    // Optional separate banners for phones (<768px). Falls back to `banners` when empty.
+    mobileBanners: {
+      type: [String],
+      default: []
+    },
     shopBanner: {
       type: String,
       default: ''
     },
     shopBanners: {
+      type: [String],
+      default: []
+    },
+    // Optional separate shop banners for phones. Falls back to `shopBanners` when empty.
+    shopMobileBanners: {
       type: [String],
       default: []
     },

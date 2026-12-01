@@ -4,6 +4,7 @@ import { fallbackProducts, fetchPublicProducts } from '../services/products';
 import { API_BASE_URL } from '../config';
 import { toast } from 'sonner';
 import { trackAddToCart } from '../util/metaPixel';
+import { MOBILE_BANNER_QUERY } from '../util/banner.util';
 
 interface StoreContextType {
   cart: CartItem[];
@@ -125,8 +126,10 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     return {
       ...raw,
       banners: Array.isArray(raw.banners) ? raw.banners.filter(Boolean) : [],
+      mobileBanners: Array.isArray(raw.mobileBanners) ? raw.mobileBanners.filter(Boolean) : [],
       shopBanners,
       shopBanner: raw.shopBanner || shopBanners[0] || '',
+      shopMobileBanners: Array.isArray(raw.shopMobileBanners) ? raw.shopMobileBanners.filter(Boolean) : [],
     };
   };
 
@@ -213,10 +216,13 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
             console.error(e);
           }
 
+          // Warm the cache only for the banner set this screen size will show
+          const isPhone = window.matchMedia(MOBILE_BANNER_QUERY).matches;
+          const pick = (mobile?: string[], desktop?: string[]) =>
+            isPhone && mobile && mobile.length > 0 ? mobile : desktop || [];
           const bannerUrls = [
-            ...(next.banners || []),
-            ...(next.shopBanners || []),
-            next.shopBanner,
+            ...pick(next.mobileBanners, next.banners),
+            ...pick(next.shopMobileBanners, next.shopBanners),
           ].filter(Boolean) as string[];
           bannerUrls.forEach((url: string) => {
             const img = new Image();

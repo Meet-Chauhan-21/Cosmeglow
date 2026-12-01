@@ -112,8 +112,11 @@ export interface AppSettings {
     enableFreeDeliveryThreshold?: boolean;
     freeDeliveryThreshold?: number;
     banners?: string[];
+    /** Optional phone-only banners; the desktop list is used when empty */
+    mobileBanners?: string[];
     shopBanner?: string;
     shopBanners?: string[];
+    shopMobileBanners?: string[];
   }
 
 export interface CartItem {
@@ -198,5 +201,6 @@ export interface User {
   password?: string;
   addresses?: Address[];
   provider?: string;
+  avatar?: string;
 }
 

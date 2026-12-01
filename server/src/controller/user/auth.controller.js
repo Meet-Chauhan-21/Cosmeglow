@@ -147,6 +147,7 @@ const loginUser = async (req, res) => {
         email: user.email,
         phone: user.phone,
         role: user.role,
+        avatar: user.avatar || '',
         addresses: user.addresses || []
       },
       accessToken
@@ -238,6 +239,7 @@ const googleSignIn = async (req, res) => {
     }
 
     let googleId, email, name;
+    let picture = '';
 
     if (credential) {
       let ticket;
@@ -269,6 +271,7 @@ const googleSignIn = async (req, res) => {
       googleId = payload.sub;
       email = payload.email.toLowerCase();
       name = payload.name;
+      picture = payload.picture || '';
     } else {
       // Fetch user profile from google API using the access token
       let gRes;
@@ -288,6 +291,7 @@ const googleSignIn = async (req, res) => {
       googleId = gData.sub;
       email = gData.email.toLowerCase();
       name = gData.name || 'Google User';
+      picture = gData.picture || '';
     }
 
     let user = await User.findOne({ email });
@@ -310,6 +314,10 @@ const googleSignIn = async (req, res) => {
       }
       user.name = name;
       user.isVerified = true;
+      // Use the Google photo only until the user uploads their own
+      if (!user.avatar && picture) {
+        user.avatar = picture;
+      }
       await user.save();
     } else {
       user = new User({
@@ -318,7 +326,8 @@ const googleSignIn = async (req, res) => {
         googleId,
         provider: 'google',
         role: 'user',
-        isVerified: true
+        isVerified: true,
+        avatar: picture
       });
       await user.save();
 
@@ -346,6 +355,7 @@ const googleSignIn = async (req, res) => {
         email: user.email,
         phone: user.phone,
         role: user.role,
+        avatar: user.avatar || '',
         addresses: user.addresses || []
       },
       accessToken
@@ -388,6 +398,7 @@ const verifyEmail = async (req, res) => {
         email: user.email,
         phone: user.phone,
         role: user.role,
+        avatar: user.avatar || '',
         addresses: user.addresses || []
       },
       accessToken
@@ -568,6 +579,7 @@ const facebookSignIn = async (req, res) => {
         email: user.email,
         phone: user.phone,
         role: user.role,
+        avatar: user.avatar || '',
         addresses: user.addresses || []
       },
       accessToken
@@ -611,6 +623,7 @@ const facebookRegister = async (req, res) => {
             email: user.email,
             phone: user.phone,
             role: user.role,
+            avatar: user.avatar || '',
             addresses: user.addresses || []
           },
           accessToken
@@ -649,6 +662,7 @@ const facebookRegister = async (req, res) => {
         email: user.email,
         phone: user.phone,
         role: user.role,
+        avatar: user.avatar || '',
         addresses: user.addresses || []
       },
       accessToken
@@ -855,6 +869,7 @@ const verifyPhoneOtp = async (req, res) => {
           email: user.email,
           phone: user.phone,
           role: user.role,
+          avatar: user.avatar || '',
           addresses: user.addresses || []
         },
         accessToken
@@ -915,6 +930,7 @@ const verifyPhoneOtp = async (req, res) => {
         email: user.email,
         phone: user.phone,
         role: user.role,
+        avatar: user.avatar || '',
         addresses: user.addresses || []
       },
       accessToken
@@ -1012,6 +1028,7 @@ const completePhoneOnboarding = async (req, res) => {
         email: user.email,
         phone: user.phone,
         role: user.role,
+        avatar: user.avatar || '',
         addresses: user.addresses || []
       },
       accessToken

@@ -1,5 +1,36 @@
+const mongoose = require('mongoose');
 const Review = require('../models/review.model');
 const Product = require('../models/product.model');
+const { uploadImageBuffer, isOwnCloudinaryUrl, destroyImagesByUrl } = require('../util/cloudinary.util');
+
+const MAX_REVIEW_IMAGES = 5;
+
+/** Recompute a product's average rating & review count from the reviews collection. */
+const recalcProductRating = async (productId) => {
+  const product = await Product.findById(productId);
+  if (!product) return;
+  const agg = await Review.aggregate([
+    { $match: { productId: product._id } },
+    { $group: { _id: null, avg: { $avg: '$rating' }, count: { $sum: 1 } } }
+  ]);
+  product.rating = agg.length > 0 ? +agg[0].avg.toFixed(1) : 0;
+  product.reviewsCount = agg.length > 0 ? agg[0].count : 0;
+  await product.save();
+};
+
+/**
+ * Shape a review for the storefront: keep `userId` as a plain id and expose the
+ * author's current profile photo as `userAvatar` (so avatar changes show up on
+ * old reviews too).
+ */
+const toPublicReview = (r) => {
+  const author = r.userId && typeof r.userId === 'object' && r.userId._id ? r.userId : null;
+  return {
+    ...r,
+    userId: author ? author._id : r.userId,
+    userAvatar: author?.avatar || ''
+  };
+};
 
 /**
  * GET /api/products/:id/reviews
@@ -8,8 +39,21 @@ const Product = require('../models/product.model');
 const getProductReviews = async (req, res) => {
   try {
     const { id: productId } = req.params;
+    if (!mongoose.Types.ObjectId.isValid(productId)) {
+      return res.status(200).json({
+        success: true,
+        reviews: [],
+        averageRating: 0,
+        totalReviews: 0,
+        ratingCounts: { 1: 0, 2: 0, 3: 0, 4: 0, 5: 0 }
+      });
+    }
 
-    const reviews = await Review.find({ productId }).sort({ createdAt: -1 });
+    const rawReviews = await Review.find({ productId })
+      .populate('userId', 'avatar')
+      .sort({ createdAt: -1 })
+      .lean();
+    const reviews = rawReviews.map(toPublicReview);
 
     const totalReviews = reviews.length;
 
@@ -37,6 +81,26 @@ const getProductReviews = async (req, res) => {
 };
 
 /**
+ * POST /api/products/reviews/upload-image
+ * Protected (verifyJWT) – upload one review photo, returns its URL
+ */
+const uploadReviewImage = async (req, res) => {
+  try {
+    if (!req.file) {
+      return res.status(400).json({ success: false, message: 'No image uploaded' });
+    }
+    const { url } = await uploadImageBuffer(req.file.buffer, {
+      folder: 'CosmeGlow/reviews',
+      transformation: [{ width: 1200, height: 1200, crop: 'limit' }]
+    });
+    return res.status(200).json({ success: true, url });
+  } catch (error) {
+    console.error('uploadReviewImage error:', error);
+    return res.status(500).json({ success: false, message: 'Image upload failed' });
+  }
+};
+
+/**
  * POST /api/products/:id/reviews
  * Protected (verifyJWT) – create a review; each user may review a product once
  */
@@ -46,9 +110,19 @@ const createReview = async (req, res) => {
     const { _id: userId, name: userName } = req.user;
     const { rating, title, content, images } = req.body;
 
-    // Validate rating presence
-    if (!rating) {
-      return res.status(400).json({ success: false, message: 'Rating is required' });
+    const numericRating = Number(rating);
+    if (!Number.isInteger(numericRating) || numericRating < 1 || numericRating > 5) {
+      return res.status(400).json({ success: false, message: 'Rating must be between 1 and 5' });
+    }
+
+    // Only accept photos that were uploaded to our own Cloudinary account
+    const reviewImages = Array.isArray(images) ? images.filter(isOwnCloudinaryUrl) : [];
+    if (reviewImages.length > MAX_REVIEW_IMAGES) {
+      return res.status(400).json({ success: false, message: `You can attach up to ${MAX_REVIEW_IMAGES} photos` });
+    }
+
+    if (!mongoose.Types.ObjectId.isValid(productId)) {
+      return res.status(404).json({ success: false, message: 'Product not found' });
     }
 
     // Check product exists
@@ -63,28 +137,17 @@ const createReview = async (req, res) => {
       return res.status(409).json({ success: false, message: 'You have already reviewed this product' });
     }
 
-    // Create the review
     const review = await Review.create({
       productId,
       userId,
       userName,
-      rating,
-      title: title || '',
-      content: content || '',
-      images: images || []
+      rating: numericRating,
+      title: typeof title === 'string' ? title.slice(0, 150) : '',
+      content: typeof content === 'string' ? content.slice(0, 2000) : '',
+      images: reviewImages
     });
 
-    // Recompute product rating & reviewsCount from DB aggregation
-    const agg = await Review.aggregate([
-      { $match: { productId: product._id } },
-      { $group: { _id: null, avg: { $avg: '$rating' }, count: { $sum: 1 } } }
-    ]);
-
-    if (agg.length > 0) {
-      product.rating = +agg[0].avg.toFixed(1);
-      product.reviewsCount = agg[0].count;
-      await product.save();
-    }
+    await recalcProductRating(product._id);
 
     return res.status(201).json({ success: true, message: 'Review submitted successfully', review });
   } catch (error) {
@@ -102,8 +165,12 @@ const createReview = async (req, res) => {
  */
 const deleteReview = async (req, res) => {
   try {
-    const { id: productId, reviewId } = req.params;
+    const { reviewId } = req.params;
     const { _id: userId, role } = req.user;
+
+    if (!mongoose.Types.ObjectId.isValid(reviewId)) {
+      return res.status(404).json({ success: false, message: 'Review not found' });
+    }
 
     const review = await Review.findById(reviewId);
     if (!review) {
@@ -119,24 +186,8 @@ const deleteReview = async (req, res) => {
     }
 
     await review.deleteOne();
-
-    // Recompute product rating & reviewsCount
-    const product = await Product.findById(productId);
-    if (product) {
-      const agg = await Review.aggregate([
-        { $match: { productId: product._id } },
-        { $group: { _id: null, avg: { $avg: '$rating' }, count: { $sum: 1 } } }
-      ]);
-
-      if (agg.length > 0) {
-        product.rating = +agg[0].avg.toFixed(1);
-        product.reviewsCount = agg[0].count;
-      } else {
-        product.rating = 0;
-        product.reviewsCount = 0;
-      }
-      await product.save();
-    }
+    await recalcProductRating(review.productId);
+    await destroyImagesByUrl(review.images);
 
     return res.status(200).json({ success: true, message: 'Review deleted successfully' });
   } catch (error) {
@@ -151,14 +202,16 @@ const deleteReview = async (req, res) => {
  */
 const getRecentReviews = async (req, res) => {
   try {
-    const reviews = await Review.find()
+    const rawReviews = await Review.find()
       .populate('productId', 'name image category')
+      .populate('userId', 'avatar')
       .sort({ createdAt: -1 })
-      .limit(12);
+      .limit(12)
+      .lean();
 
     return res.status(200).json({
       success: true,
-      reviews
+      reviews: rawReviews.map(toPublicReview)
     });
   } catch (error) {
     console.error('getRecentReviews error:', error);
@@ -166,4 +219,11 @@ const getRecentReviews = async (req, res) => {
   }
 };
 
-module.exports = { getProductReviews, createReview, deleteReview, getRecentReviews };
+module.exports = {
+  getProductReviews,
+  createReview,
+  deleteReview,
+  getRecentReviews,
+  uploadReviewImage,
+  recalcProductRating
+};

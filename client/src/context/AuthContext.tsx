@@ -20,6 +20,8 @@ interface AuthContextType {
   verifyEmail: (token: string) => Promise<{ success: boolean; message: string }>;
   logout: () => void;
   updateUser: (updatedData: Partial<User>) => Promise<boolean>; // backend integrated
+  uploadAvatar: (file: File) => Promise<boolean>;
+  removeAvatar: () => Promise<boolean>;
   addAddress: (address: Omit<Address, '_id'>) => Promise<boolean>;
   updateAddress: (addressId: string, address: Omit<Address, '_id'>) => Promise<boolean>;
   deleteAddress: (addressId: string) => Promise<boolean>;
@@ -503,6 +505,59 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     }
   };
 
+  // POST /api/users/profile/avatar
+  const uploadAvatar = async (file: File): Promise<boolean> => {
+    if (!accessToken) {
+      toast.error('Session expired. Please log in again.');
+      return false;
+    }
+    try {
+      const body = new FormData();
+      body.append('image', file);
+      const response = await fetch(`${API_BASE}/profile/avatar`, {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${accessToken}` },
+        body,
+      });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) {
+        toast.error(data.message || 'Failed to update profile photo.');
+        return false;
+      }
+      setUser(data.user);
+      return true;
+    } catch (error) {
+      console.error('Upload avatar error:', error);
+      toast.error('Network error. Failed to update profile photo.');
+      return false;
+    }
+  };
+
+  // DELETE /api/users/profile/avatar
+  const removeAvatar = async (): Promise<boolean> => {
+    if (!accessToken) {
+      toast.error('Session expired. Please log in again.');
+      return false;
+    }
+    try {
+      const response = await fetch(`${API_BASE}/profile/avatar`, {
+        method: 'DELETE',
+        headers: { Authorization: `Bearer ${accessToken}` },
+      });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) {
+        toast.error(data.message || 'Failed to remove profile photo.');
+        return false;
+      }
+      setUser(data.user);
+      return true;
+    } catch (error) {
+      console.error('Remove avatar error:', error);
+      toast.error('Network error. Failed to remove profile photo.');
+      return false;
+    }
+  };
+
   // POST /api/users/addresses
   const addAddress = async (address: Omit<Address, '_id'>): Promise<boolean> => {
     if (!accessToken) {
@@ -781,6 +836,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         verifyEmail,
         logout,
         updateUser,
+        uploadAvatar,
+        removeAvatar,
         addAddress,
         updateAddress,
         deleteAddress,

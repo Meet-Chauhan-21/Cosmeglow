@@ -16,7 +16,8 @@ import {
   PlusCircle,
   List,
   Activity,
-  Mail
+  Mail,
+  MessageSquareText
 } from 'lucide-react';
 
 interface SidebarProps {
@@ -63,7 +64,8 @@ const menuSections: MenuSection[] = [
           { label: 'Categories', path: '/admin/categories', icon: Folder }
         ]
       },
-      { label: 'Orders', icon: ShoppingCart, path: '/admin/orders' }
+      { label: 'Orders', icon: ShoppingCart, path: '/admin/orders' },
+      { label: 'Reviews', icon: MessageSquareText, path: '/admin/reviews' }
     ]
   },
   {
@@ -215,7 +217,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ collapsed, setCollapsed }) => 
         </div>
 
         {/* Navigation Menu */}
-        <nav className="flex-1 overflow-y-auto p-4 space-y-4 custom-scrollbar">
+        <nav className="flex-1 overflow-y-auto p-4 space-y-4 no-scrollbar">
           {menuSections.map((section, sIndex) => {
             const hasVisibleItems = section.items.length > 0;
             if (!hasVisibleItems) return null;

@@ -126,6 +126,10 @@ const userSchema = new mongoose.Schema(
     resetPasswordExpires: {
       type: Date
     },
+    avatar: {
+      type: String,
+      default: ''
+    },
     addresses: [addressSchema]
   },
   {

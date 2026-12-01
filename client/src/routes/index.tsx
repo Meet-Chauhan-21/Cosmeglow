@@ -27,6 +27,7 @@ import VerifyEmail from '../pages/VerifyEmail';
 import ResetPassword from '../pages/ResetPassword';
 import ApiMetrics from '../pages/admin/ApiMetrics';
 import SendEmail from '../pages/admin/SendEmail';
+import ReviewsList from '../pages/admin/ReviewsList';
 import RouteErrorBoundary from '../components/common/ErrorBoundary';
 
 const CategoryRedirect: React.FC = () => {
@@ -140,6 +141,10 @@ export const router = createBrowserRouter([
   {
     path: '/admin/orders/:id',
     element: <OrderView />,
+  },
+  {
+    path: '/admin/reviews',
+    element: <ReviewsList />,
   },
   {
     path: '/admin/settings',

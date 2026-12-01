@@ -1,7 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import SEO from '../components/common/SEO';
-import { User as UserIcon, ShoppingBag, MapPin, LogOut, Download, Mail, Phone, Plus, Trash2, Edit, CheckCircle, Shield, AlertTriangle, ChevronDown, ChevronUp } from 'lucide-react';
+import { User as UserIcon, ShoppingBag, MapPin, LogOut, Download, Mail, Phone, Plus, Trash2, Edit, CheckCircle, Shield, AlertTriangle, ChevronDown, ChevronUp, Camera, Loader2 } from 'lucide-react';
 import { jsPDF } from 'jspdf';
 import { useStore } from '../context/StoreContext';
 import { toast } from 'sonner';
@@ -15,6 +15,8 @@ import Navbar from '../components/layout/Navbar';
 import Footer from '../components/layout/Footer';
 import Container from '../components/layout/Container';
 import WhatsAppButton from '../components/layout/WhatsAppButton';
+import UserAvatar from '../components/common/UserAvatar';
+import { compressImage } from '../util/image.util';
 
 // Validation Schemas
 const profileSchema = Yup.object().shape({
@@ -56,7 +58,7 @@ export const Profile: React.FC = () => {
   const [searchParams, setSearchParams] = useSearchParams();
   const tabParam = searchParams.get('tab');
   const initialTab = (tabParam === 'orders' || tabParam === 'addresses') ? tabParam : 'profile';
-  const { user, loading, logout, updateUser, addAddress, updateAddress, deleteAddress, fetchOrders } = useAuth();
+  const { user, loading, logout, updateUser, uploadAvatar, removeAvatar, addAddress, updateAddress, deleteAddress, fetchOrders } = useAuth();
   const { settings } = useStore();
   const [activeTabState, setActiveTabState] = useState<'profile' | 'orders' | 'addresses'>(initialTab);
 
@@ -322,10 +324,30 @@ export const Profile: React.FC = () => {
   const [isEditingAddress, setIsEditingAddress] = useState(false);
   const [editingAddressId, setEditingAddressId] = useState<string | null>(null);
 
-  // Dynamic initials calculation (no avatar field)
-  const initials = user?.name
-    ? user.name.split(' ').map((n: string) => n[0]).join('').toUpperCase()
-    : 'U';
+  // Profile photo (shown on the user's product reviews too)
+  const [avatarBusy, setAvatarBusy] = useState(false);
+
+  const handleAvatarFile = async (file?: File) => {
+    if (!file) return;
+    if (!['image/jpeg', 'image/jpg', 'image/png', 'image/webp'].includes(file.type)) {
+      toast.error('Please choose a JPG, PNG or WEBP image.');
+      return;
+    }
+    if (file.size > 10 * 1024 * 1024) {
+      toast.error('Image must be less than 10MB.');
+      return;
+    }
+    setAvatarBusy(true);
+    const optimized = await compressImage(file, 800, 0.85);
+    if (await uploadAvatar(optimized)) toast.success('Profile photo updated!');
+    setAvatarBusy(false);
+  };
+
+  const handleRemoveAvatar = async () => {
+    setAvatarBusy(true);
+    if (await removeAvatar()) toast.success('Profile photo removed.');
+    setAvatarBusy(false);
+  };
 
   // Protect route & synchronize profile formik state
   useEffect(() => {
@@ -521,12 +543,50 @@ export const Profile: React.FC = () => {
           <Container className="relative z-10">
             <div className="flex flex-col md:flex-row items-center justify-between gap-6">
               <div className="flex items-center gap-5 flex-col md:flex-row text-center md:text-left">
-                {/* Dynamically generated initials bubble */}
-                <div className="w-18 h-18 sm:w-20 sm:h-20 rounded-full bg-gradient-to-tr from-primary-light to-primary border-2 border-light-blue-dark/50 flex items-center justify-center text-white font-display font-bold text-2xl sm:text-3xl shadow-xl backdrop-blur-md flex-shrink-0 relative">
-                  {initials}
-                  <span className="absolute bottom-0 right-0 w-5.5 h-5.5 bg-secondary border-2 border-primary-dark rounded-full flex items-center justify-center shadow-xs" title="Premium CosmeGlow Circle Member">
-                    <CheckCircle size={11} className="text-white" />
-                  </span>
+                {/* Profile photo (falls back to initials) with change / remove controls */}
+                <div className="flex flex-col items-center gap-1.5 flex-shrink-0">
+                  <label
+                    className={`relative group block rounded-full ${avatarBusy ? 'cursor-wait' : 'cursor-pointer'}`}
+                    title="Change profile photo"
+                  >
+                    <UserAvatar
+                      name={user.name}
+                      src={user.avatar}
+                      className="w-18 h-18 sm:w-20 sm:h-20 text-2xl sm:text-3xl border-2 border-white/40 shadow-xl"
+                    />
+                    {!avatarBusy && (
+                      <span className="absolute inset-0 rounded-full bg-black/45 flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity">
+                        <Camera size={20} className="text-white" />
+                      </span>
+                    )}
+                    {avatarBusy && (
+                      <span className="absolute inset-0 rounded-full bg-black/45 flex items-center justify-center">
+                        <Loader2 size={20} className="text-white animate-spin" />
+                      </span>
+                    )}
+                    <span className="absolute bottom-0 right-0 w-6 h-6 bg-secondary border-2 border-primary-dark rounded-full flex items-center justify-center shadow-xs">
+                      <Camera size={11} className="text-white" />
+                    </span>
+                    <input
+                      type="file"
+                      accept="image/jpeg,image/png,image/webp"
+                      className="hidden"
+                      disabled={avatarBusy}
+                      onChange={(e) => {
+                        handleAvatarFile(e.target.files?.[0]);
+                        e.target.value = '';
+                      }}
+                    />
+                  </label>
+                  {user.avatar && !avatarBusy && (
+                    <button
+                      type="button"
+                      onClick={handleRemoveAvatar}
+                      className="text-[10px] text-white/70 hover:text-white underline underline-offset-2 cursor-pointer"
+                    >
+                      Remove photo
+                    </button>
+                  )}
                 </div>
                 <div className="space-y-1">
                   <h1 className="text-2xl sm:text-3xl font-display font-bold tracking-tight text-white flex items-center justify-center md:justify-start gap-2">

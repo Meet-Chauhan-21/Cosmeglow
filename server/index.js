@@ -119,6 +119,8 @@ app.get('/api/settings', async (req, res) => {
       : [];
     payload.shopBanner = payload.shopBanner || payload.shopBanners[0] || '';
     payload.banners = Array.isArray(payload.banners) ? payload.banners.filter(Boolean) : [];
+    payload.mobileBanners = Array.isArray(payload.mobileBanners) ? payload.mobileBanners.filter(Boolean) : [];
+    payload.shopMobileBanners = Array.isArray(payload.shopMobileBanners) ? payload.shopMobileBanners.filter(Boolean) : [];
     return res.status(200).json(payload);
   } catch (error) {
     console.error('Fetch Settings Error:', error);

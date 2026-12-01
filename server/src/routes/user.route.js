@@ -20,8 +20,11 @@ const {
 
 const {
   getUserProfile,
-  updateUserProfile
+  updateUserProfile,
+  uploadAvatar,
+  removeAvatar
 } = require('../controller/user/profile.controller');
+const { uploadUserImage } = require('../middleware/upload.middleware');
 
 const {
   addUserAddress,
@@ -86,6 +89,8 @@ router.post('/contact-us', async (req, res) => {
 // Protected routes (User & Admin)
 router.get('/profile', verifyJWT, getUserProfile);
 router.put('/profile', verifyJWT, updateUserProfile);
+router.post('/profile/avatar', verifyJWT, uploadUserImage, uploadAvatar);
+router.delete('/profile/avatar', verifyJWT, removeAvatar);
 
 // Address CRUD routes
 router.post('/addresses', verifyJWT, addUserAddress);

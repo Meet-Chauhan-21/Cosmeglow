@@ -2,6 +2,7 @@ import React, { useMemo } from 'react';
 import { ArrowRight } from 'lucide-react';
 import { useStore } from '../../context/StoreContext';
 import BannerSlider, { type BannerSlide } from '../common/BannerSlider';
+import ResponsiveBanner from '../common/ResponsiveBanner';
 
 interface DefaultBanner {
   id: string;
@@ -47,30 +48,16 @@ const DEFAULT_SLIDES: DefaultBanner[] = [
   }
 ];
 
+// Only used for the built-in placeholder slides (before the admin uploads banners)
 const HEIGHT_CLASSES = 'h-[180px] xs:h-[220px] sm:h-[340px] md:h-[420px] lg:h-[480px]';
 
 export const SliderBanner: React.FC = () => {
   const { settings, settingsLoaded } = useStore();
-  const bannersKey = (settings.banners || []).filter(Boolean).join('|');
+  const desktopBanners = (settings.banners || []).filter(Boolean);
+  const mobileBanners = (settings.mobileBanners || []).filter(Boolean);
+  const hasCustomBanners = desktopBanners.length > 0 || mobileBanners.length > 0;
 
-  const slides: BannerSlide[] = useMemo(() => {
-    const customBanners = bannersKey ? bannersKey.split('|') : [];
-    if (customBanners.length > 0) {
-      return customBanners.map((url, idx) => ({
-        key: `${idx}-${url}`,
-        content: (
-          <img
-            src={url}
-            alt={`Promotion Banner ${idx + 1}`}
-            className="w-full h-full object-cover object-center pointer-events-none"
-            loading="eager"
-            decoding="async"
-            draggable={false}
-            fetchPriority={idx === 0 ? 'high' : 'auto'}
-          />
-        )
-      }));
-    }
+  const defaultSlides: BannerSlide[] = useMemo(() => {
     return DEFAULT_SLIDES.map((slide, idx) => ({
       key: slide.id,
       content: (
@@ -111,20 +98,36 @@ export const SliderBanner: React.FC = () => {
         </>
       )
     }));
-  }, [bannersKey]);
+  }, []);
 
   // First visit (nothing cached yet): show a neutral placeholder instead of
   // flashing the default slides and then swapping to the admin banners.
-  if (!settingsLoaded && !bannersKey) {
-    return <div className={`w-full bg-slate-100 animate-pulse ${HEIGHT_CLASSES}`} aria-hidden="true" />;
+  if (!settingsLoaded && !hasCustomBanners) {
+    return <div className="w-full bg-slate-100 animate-pulse aspect-[1920/580]" aria-hidden="true" />;
+  }
+
+  if (hasCustomBanners) {
+    return (
+      <ResponsiveBanner
+        // Phones without their own banners fall back to the desktop set (and vice versa)
+        desktop={desktopBanners.length > 0 ? desktopBanners : mobileBanners}
+        mobile={mobileBanners}
+        altPrefix="Promotion Banner"
+        autoplayMs={3000}
+        pauseOnHover={false}
+        showArrows={false}
+        ariaLabel="Promotional Carousel"
+      />
+    );
   }
 
   return (
     <BannerSlider
-      slides={slides}
+      slides={defaultSlides}
       heightClassName={HEIGHT_CLASSES}
-      autoplayMs={5000}
-      pauseOnHover
+      autoplayMs={3000}
+      pauseOnHover={false}
+      showArrows={false}
       ariaLabel="Promotional Carousel"
     />
   );

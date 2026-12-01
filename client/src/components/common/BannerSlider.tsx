@@ -9,7 +9,9 @@ export interface BannerSlide {
 interface BannerSliderProps {
   slides: BannerSlide[];
   /** Height classes for the viewport, e.g. "h-[180px] sm:h-[340px]" */
-  heightClassName: string;
+  heightClassName?: string;
+  /** Width / height of the viewport. When set, the slider height follows the banner image shape. */
+  aspectRatio?: number;
   autoplayMs?: number;
   pauseOnHover?: boolean;
   showArrows?: boolean;
@@ -28,7 +30,8 @@ const TRANSITION_MS = 550;
  */
 export const BannerSlider: React.FC<BannerSliderProps> = ({
   slides,
-  heightClassName,
+  heightClassName = '',
+  aspectRatio,
   autoplayMs = 5000,
   pauseOnHover = true,
   showArrows = true,
@@ -170,7 +173,7 @@ export const BannerSlider: React.FC<BannerSliderProps> = ({
       <div
         ref={viewportRef}
         className={`relative w-full overflow-hidden ${heightClassName} ${loop ? 'cursor-grab active:cursor-grabbing' : ''}`}
-        style={{ touchAction: 'pan-y' }}
+        style={{ touchAction: 'pan-y', aspectRatio: aspectRatio ? String(aspectRatio) : undefined }}
         onPointerDown={onPointerDown}
         onPointerMove={onPointerMove}
         onPointerUp={endDrag}

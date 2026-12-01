@@ -6,6 +6,7 @@ import { Container } from '../layout/Container';
 import { SectionTitle } from '../layout/SectionTitle';
 import { TESTIMONIALS } from '../../data/mockData';
 import { API_BASE_URL } from '../../config';
+import UserAvatar from '../common/UserAvatar';
 
 // Import Swiper styles
 import 'swiper/css';
@@ -18,7 +19,10 @@ interface DisplayReview {
   review: string;
   title?: string;
   rating: number;
+  /** Reviewer's profile photo ('' → initials) */
   image: string;
+  /** Photos attached to the review */
+  photos?: string[];
   isVerified?: boolean;
 }
 
@@ -39,7 +43,8 @@ export const Testimonials: React.FC = () => {
               review: r.content || r.title || 'Exceptional botanical skincare experience. Leaves skin deeply hydrated and glowing.',
               title: r.title,
               rating: r.rating || 5,
-              image: r.productId?.image || 'https://images.unsplash.com/photo-1544005313-94ddf0286df2?w=150&auto=format&fit=crop&q=80',
+              image: r.userAvatar || '',
+              photos: Array.isArray(r.images) ? r.images.slice(0, 3) : [],
               isVerified: true
             }));
             setReviewsList(mapped);
@@ -115,16 +120,25 @@ export const Testimonials: React.FC = () => {
                     <p className="text-gray-600 text-xs sm:text-sm font-sans leading-relaxed italic mb-6">
                       "{testimonial.review}"
                     </p>
+
+                    {testimonial.photos && testimonial.photos.length > 0 && (
+                      <div className="flex gap-2 -mt-2 mb-5">
+                        {testimonial.photos.map((photo, i) => (
+                          <img
+                            key={i}
+                            src={photo}
+                            alt={`Photo from ${testimonial.name}`}
+                            className="w-14 h-14 rounded-xl object-cover border border-gray-100"
+                            loading="lazy"
+                          />
+                        ))}
+                      </div>
+                    )}
                   </div>
 
                   {/* Profile section */}
                   <div className="flex items-center gap-3.5 border-t border-border-gray/40 pt-4 mt-auto">
-                    <img
-                      src={testimonial.image}
-                      alt={testimonial.name}
-                      className="w-11 h-11 rounded-full object-cover shadow-xs border border-gray-100 flex-shrink-0"
-                      loading="lazy"
-                    />
+                    <UserAvatar name={testimonial.name} src={testimonial.image} className="w-11 h-11 text-sm" />
                     <div className="min-w-0">
                       <h4 className="font-display font-bold text-xs sm:text-sm text-dark flex items-center gap-1.5 truncate">
                         <span className="truncate">{testimonial.name}</span>
