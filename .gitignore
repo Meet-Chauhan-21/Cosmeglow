@@ -9,6 +9,7 @@ client/.vite/
 server/dist/
 server/build/
 server/.cache/
+server/Docs/
 
 # Environment files
 .env
