@@ -10,6 +10,7 @@ import { useAuth } from '../../context/AuthContext';
 import { useStore } from '../../context/StoreContext';
 import { jsPDF } from 'jspdf';
 import { API_BASE_URL } from '../../config';
+import { drawInvoiceLogo, loadInvoiceLogo } from '../../util/invoice.util';
 import Select from '../../components/admin/Select';
 
 const statusOptions = ['Pending', 'Confirmed', 'Cancelled'];
@@ -77,7 +78,7 @@ const OrderView: React.FC = () => {
     }
   };
 
-  const handleDownloadInvoice = (orderData: any) => {
+  const handleDownloadInvoice = async (orderData: any) => {
     try {
       const doc = new jsPDF();
       const primaryColor = settings?.themeColor || '#581C87';
@@ -94,9 +95,9 @@ const OrderView: React.FC = () => {
       
       const rgb = hexToRgb(primaryColor);
 
-      const generatePdf = (img?: HTMLImageElement) => {
-        if (img) {
-          doc.addImage(img, 'JPEG', 14, 12, 12, 12);
+      const generatePdf = (logo: HTMLCanvasElement | null) => {
+        if (logo) {
+          drawInvoiceLogo(doc, logo);
           doc.setFont('helvetica', 'bold');
           doc.setFontSize(22);
           doc.setTextColor(rgb.r, rgb.g, rgb.b);
@@ -240,20 +241,7 @@ const OrderView: React.FC = () => {
         toast.success('Invoice downloaded successfully.');
       };
 
-      if (settings?.logo) {
-        const img = new Image();
-        img.crossOrigin = 'Anonymous';
-        img.onload = () => {
-          generatePdf(img);
-        };
-        img.onerror = () => {
-          console.warn('Failed to load store logo, downloading invoice without logo.');
-          generatePdf();
-        };
-        img.src = settings.logo;
-      } else {
-        generatePdf();
-      }
+      generatePdf(await loadInvoiceLogo(settings?.logo));
     } catch (pdfError) {
       console.error('Invoice PDF Generation Error:', pdfError);
       toast.error('Failed to generate PDF invoice.');

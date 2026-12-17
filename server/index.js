@@ -9,6 +9,7 @@ const productRoutes = require('./src/routes/product.route');
 const adminRoutes = require('./src/routes/admin.route');
 const webhookRoutes = require('./src/routes/webhook.route');
 const seoRoutes = require('./src/routes/seo.route');
+const { getStoreLogo } = require('./src/controller/settings.controller');
 const dns = require("dns");
 
 const app = express();
@@ -102,6 +103,9 @@ app.get('/api/categories', async (req, res) => {
     return res.status(500).json({ message: 'Failed to fetch categories' });
   }
 });
+
+// Public store logo, used by PDF invoices
+app.get('/api/settings/logo', getStoreLogo);
 
 // Public Settings Configuration Endpoint
 app.get('/api/settings', async (req, res) => {

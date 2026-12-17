@@ -1,6 +1,12 @@
 import React, { useMemo, useSyncExternalStore } from 'react';
 import BannerSlider, { type BannerSlide } from './BannerSlider';
-import { DESKTOP_BANNER_RATIO, MOBILE_BANNER_RATIO, MOBILE_BANNER_QUERY } from '../../util/banner.util';
+import type { BannerLink } from '../../types';
+import {
+  DESKTOP_BANNER_RATIO,
+  MOBILE_BANNER_RATIO,
+  MOBILE_BANNER_QUERY,
+  resolveBannerLink,
+} from '../../util/banner.util';
 
 const subscribeToViewport = (onChange: () => void) => {
   const mql = window.matchMedia(MOBILE_BANNER_QUERY);
@@ -20,6 +26,8 @@ interface ResponsiveBannerProps {
   desktop: string[];
   /** Banners for phones; when empty the desktop banners are used */
   mobile?: string[];
+  /** Click links, matched to banners by image URL */
+  links?: BannerLink[];
   altPrefix?: string;
   autoplayMs?: number;
   pauseOnHover?: boolean;
@@ -38,6 +46,7 @@ interface ResponsiveBannerProps {
 export const ResponsiveBanner: React.FC<ResponsiveBannerProps> = ({
   desktop,
   mobile = [],
+  links,
   altPrefix = 'Banner',
   autoplayMs = 3000,
   pauseOnHover = false,
@@ -53,6 +62,7 @@ export const ResponsiveBanner: React.FC<ResponsiveBannerProps> = ({
     () =>
       (urlsKey ? urlsKey.split('|') : []).map((url, idx) => ({
         key: `${idx}-${url}`,
+        link: resolveBannerLink(links?.find((item) => item.image === url)?.link),
         content: (
           <img
             src={url}
@@ -65,7 +75,7 @@ export const ResponsiveBanner: React.FC<ResponsiveBannerProps> = ({
           />
         ),
       })),
-    [urlsKey, altPrefix]
+    [urlsKey, altPrefix, links]
   );
 
   if (slides.length === 0) return null;

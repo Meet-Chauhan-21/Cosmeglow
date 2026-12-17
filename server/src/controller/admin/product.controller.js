@@ -1,15 +1,9 @@
 const Product = require('../../models/product.model');
 const Category = require('../../models/category.model');
 const mongoose = require('mongoose');
-const cloudinary = require('cloudinary').v2;
 const { parseLineList, parseImageList } = require('../../util/productFields.util');
-
-// Configure Cloudinary (in case it is used directly)
-cloudinary.config({
-  cloud_name: process.env.CLOUDINARY_CLOUD_NAME,
-  api_key: process.env.CLOUDINARY_API_KEY,
-  api_secret: process.env.CLOUDINARY_API_SECRET
-});
+const { StorageError, uploadImage: storeImage, uploadVideo: storeVideo } = require('../../util/storage.util');
+const { ownMediaUrls, deleteUnusedMedia, cleanUpRemovedMedia } = require('../../util/mediaCleanup.util');
 
 // @desc    Get all products for admin
 // @route   GET /api/admin/products
@@ -194,6 +188,8 @@ const updateProduct = async (req, res) => {
       }
     }
 
+    const previousMedia = ownMediaUrls(product);
+
     product.name = name || product.name;
     product.category = category || product.category;
     product.description = description || product.description;
@@ -223,6 +219,7 @@ const updateProduct = async (req, res) => {
     }
 
     const updatedProduct = await product.save();
+    cleanUpRemovedMedia(previousMedia, updatedProduct);
 
     return res.status(200).json({
       message: 'Product updated successfully',
@@ -271,11 +268,19 @@ const deleteProduct = async (req, res) => {
     if (!product) {
       return res.status(404).json({ message: 'Product not found' });
     }
+    cleanUpRemovedMedia(ownMediaUrls(product));
     return res.status(200).json({ message: 'Product deleted successfully' });
   } catch (error) {
     console.error('Delete Product Error:', error);
     return res.status(500).json({ message: 'Server error. Failed to delete product.' });
   }
+};
+
+const sendStorageError = (res, error, fallbackMessage) => {
+  if (error instanceof StorageError) {
+    return res.status(error.status).json({ message: error.message });
+  }
+  return res.status(500).json({ message: fallbackMessage, error: error.message });
 };
 
 // @desc    Upload Single Image
@@ -286,34 +291,11 @@ const uploadImage = async (req, res) => {
     if (!req.file) {
       return res.status(400).json({ message: 'No file uploaded' });
     }
-
-    const folder = req.body.folder || 'CosmeGlow/products';
-    const isBanner = /banner/i.test(folder);
-
-    const uploadStream = cloudinary.uploader.upload_stream(
-      {
-        folder: folder,
-        resource_type: 'image',
-        quality: 'auto:good',
-        fetch_format: 'auto',
-        transformation: isBanner ? [{ width: 1920, crop: 'limit' }] : undefined
-      },
-      (error, result) => {
-        if (error) {
-          console.error('Cloudinary stream upload error:', error);
-          return res.status(500).json({ message: 'Cloudinary upload failed', error: error.message });
-        }
-        return res.status(200).json({ 
-          public_id: result.public_id,
-          url: result.secure_url 
-        });
-      }
-    );
-
-    uploadStream.end(req.file.buffer);
+    const { url, public_id } = await storeImage(req.file.buffer, { folder: req.body.folder });
+    return res.status(200).json({ public_id, url });
   } catch (error) {
     console.error('Upload Endpoint Error:', error);
-    return res.status(500).json({ message: 'Internal server upload error', error: error.message });
+    return sendStorageError(res, error, 'Image upload failed');
   }
 };
 
@@ -325,53 +307,30 @@ const uploadVideo = async (req, res) => {
     if (!req.file) {
       return res.status(400).json({ message: 'No file uploaded' });
     }
-
-    const uploadStream = cloudinary.uploader.upload_stream(
-      { 
-        folder: 'CosmeGlow/videos',
-        resource_type: 'video'
-      },
-      (error, result) => {
-        if (error) {
-          console.error('Cloudinary stream upload error:', error);
-          return res.status(500).json({ message: 'Cloudinary upload failed', error: error.message });
-        }
-        return res.status(200).json({ 
-          public_id: result.public_id,
-          url: result.secure_url 
-        });
-      }
-    );
-
-    uploadStream.end(req.file.buffer);
+    const { url, public_id } = await storeVideo(req.file.buffer, req.file.mimetype);
+    return res.status(200).json({ public_id, url });
   } catch (error) {
     console.error('Upload Video Endpoint Error:', error);
-    return res.status(500).json({ message: 'Internal server upload error', error: error.message });
+    return sendStorageError(res, error, 'Video upload failed');
   }
 };
 
-// @desc    Delete Cloudinary Asset
-// @route   POST /api/admin/cloudinary/delete
+// @desc    Delete an uploaded image or video by its URL, unless it is still in use
+// @route   POST /api/admin/media/delete
 // @access  Private/Admin
-const deleteCloudinaryAsset = async (req, res) => {
+const deleteUploadedMedia = async (req, res) => {
   try {
-    const { public_id, resource_type } = req.body;
-    if (!public_id) {
-      return res.status(400).json({ message: 'public_id is required' });
+    const { url } = req.body;
+    if (!url) {
+      return res.status(400).json({ message: 'url is required' });
     }
-
-    const result = await cloudinary.uploader.destroy(public_id, {
-      resource_type: resource_type || 'image'
-    });
-
-    if (result.result === 'ok' || result.result === 'not found') {
-      return res.status(200).json({ message: 'Asset deleted from Cloudinary', result });
-    } else {
-      return res.status(400).json({ message: 'Cloudinary deletion failed', result });
-    }
+    // Links to other sites are not ours to delete, and files still shown by saved
+    // data are freed when that data is saved without them; neither is an error
+    const deleted = await deleteUnusedMedia(url);
+    return res.status(200).json({ deleted });
   } catch (error) {
-    console.error('Cloudinary Delete Error:', error);
-    return res.status(500).json({ message: 'Internal server deletion error', error: error.message });
+    console.error('Delete Media Error:', error);
+    return sendStorageError(res, error, 'Could not delete the file');
   }
 };
 
@@ -467,6 +426,7 @@ const updateCategory = async (req, res) => {
       category.slug = slug;
     }
 
+    const previousMedia = ownMediaUrls(category);
     category.image = image !== undefined ? image : category.image;
     category.altText = altText !== undefined ? altText : category.altText;
     if (isActive !== undefined) {
@@ -475,6 +435,7 @@ const updateCategory = async (req, res) => {
     category.sortOrder = sortOrder !== undefined ? Number(sortOrder) : category.sortOrder;
 
     const updated = await category.save();
+    cleanUpRemovedMedia(previousMedia, updated);
     return res.status(200).json({ message: 'Category updated successfully', category: updated });
   } catch (error) {
     console.error('Admin Update Category Error:', error);
@@ -498,6 +459,7 @@ const deleteCategory = async (req, res) => {
     if (!category) {
       return res.status(404).json({ message: 'Category not found.' });
     }
+    cleanUpRemovedMedia(ownMediaUrls(category));
     return res.status(200).json({ message: 'Category deleted successfully' });
   } catch (error) {
     console.error('Admin Delete Category Error:', error);
@@ -560,7 +522,7 @@ module.exports = {
   copyProduct,
   uploadImage,
   uploadVideo,
-  deleteCloudinaryAsset,
+  deleteUploadedMedia,
   getAllCategoriesAdmin,
   createCategory,
   updateCategory,

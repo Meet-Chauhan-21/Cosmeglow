@@ -16,7 +16,7 @@ const storage = multer.memoryStorage();
 const upload = multer({
   storage,
   limits: {
-    fileSize: 5 * 1024 * 1024 // 5 MB max
+    fileSize: 10 * 1024 * 1024 // 10 MB max, the largest size the admin pages accept
   },
   fileFilter: (req, file, cb) => {
     const allowedTypes = ['image/jpeg', 'image/jpg', 'image/png', 'image/webp', 'image/svg+xml', 'image/avif'];
@@ -84,7 +84,7 @@ router.delete('/notifications', dashboardController.clearNotifications);
 // Upload endpoints
 router.post('/upload', uploadSingleImage, productController.uploadImage);
 router.post('/upload-video', uploadSingleVideo, productController.uploadVideo);
-router.post('/cloudinary/delete', productController.deleteCloudinaryAsset);
+router.post('/media/delete', productController.deleteUploadedMedia);
 
 // Product CRUD endpoints
 router.get('/products', productController.getAllProductsAdmin);

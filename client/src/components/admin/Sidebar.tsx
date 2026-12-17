@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { Link, useLocation } from 'react-router-dom';
 import { useStore } from '../../context/StoreContext';
+import StoreLogo from '../common/StoreLogo';
 import {
   LayoutDashboard,
   Package,
@@ -8,7 +9,6 @@ import {
   Users,
   Settings,
   PanelLeftClose,
-  Sparkles,
   FileText,
   Folder,
   Image,
@@ -111,7 +111,6 @@ export const Sidebar: React.FC<SidebarProps> = ({ collapsed, setCollapsed }) => 
     return initialState;
   });
 
-  const logoUrl = settings?.logo || '/logo.png';
 
   // Auto-expand menus that contain active sub-items on mount or path change
   useEffect(() => {
@@ -185,11 +184,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ collapsed, setCollapsed }) => 
           {!collapsed && (
             <div className="flex items-center gap-3">
               <div className="w-10 h-10 rounded-xl overflow-hidden border border-slate-700/40 bg-[#161D30] flex items-center justify-center p-1 shadow-sm flex-shrink-0">
-                {logoUrl ? (
-                  <img src={logoUrl} alt="CosmeGlow Logo" className="w-full h-full object-contain" />
-                ) : (
-                  <Sparkles size={18} className="text-amber-400" />
-                )}
+                <StoreLogo src={settings?.logo} className="w-full h-full object-contain" />
               </div>
               <span className="text-base font-black font-display text-white tracking-tight">CosmeGlow</span>
             </div>
@@ -197,11 +192,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ collapsed, setCollapsed }) => 
           {collapsed && (
             <div className="flex-1 flex justify-center">
               <div className="w-10 h-10 rounded-xl overflow-hidden border border-slate-700/40 bg-[#161D30] flex items-center justify-center p-1 shadow-sm">
-                {logoUrl ? (
-                  <img src={logoUrl} alt="CosmeGlow Logo" className="w-full h-full object-contain" />
-                ) : (
-                  <Sparkles size={18} className="text-amber-400" />
-                )}
+                <StoreLogo src={settings?.logo} className="w-full h-full object-contain" />
               </div>
             </div>
           )}

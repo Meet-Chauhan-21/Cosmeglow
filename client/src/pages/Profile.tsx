@@ -17,6 +17,7 @@ import Container from '../components/layout/Container';
 import WhatsAppButton from '../components/layout/WhatsAppButton';
 import UserAvatar from '../components/common/UserAvatar';
 import { compressImage } from '../util/image.util';
+import { drawInvoiceLogo, loadInvoiceLogo } from '../util/invoice.util';
 
 // Validation Schemas
 const profileSchema = Yup.object().shape({
@@ -109,7 +110,7 @@ export const Profile: React.FC = () => {
   };
   const [expandedOrderId, setExpandedOrderId] = useState<string | null>(null);
 
-  const handleDownloadInvoice = (order: Order) => {
+  const handleDownloadInvoice = async (order: Order) => {
     try {
       const doc = new jsPDF();
       const primaryColor = settings?.themeColor || '#581C87';
@@ -126,9 +127,9 @@ export const Profile: React.FC = () => {
       
       const rgb = hexToRgb(primaryColor);
 
-      const generatePdf = (img?: HTMLImageElement) => {
-        if (img) {
-          doc.addImage(img, 'JPEG', 14, 12, 12, 12);
+      const generatePdf = (logo: HTMLCanvasElement | null) => {
+        if (logo) {
+          drawInvoiceLogo(doc, logo);
           doc.setFont('helvetica', 'bold');
           doc.setFontSize(22);
           doc.setTextColor(rgb.r, rgb.g, rgb.b);
@@ -294,20 +295,7 @@ export const Profile: React.FC = () => {
         toast.success('Invoice downloaded successfully.');
       };
 
-      if (settings?.logo) {
-        const img = new Image();
-        img.crossOrigin = 'Anonymous';
-        img.onload = () => {
-          generatePdf(img);
-        };
-        img.onerror = () => {
-          console.warn('Failed to load store logo, downloading invoice without logo.');
-          generatePdf();
-        };
-        img.src = settings.logo;
-      } else {
-        generatePdf();
-      }
+      generatePdf(await loadInvoiceLogo(settings?.logo));
     } catch (pdfError) {
       console.error('Invoice PDF Generation Error:', pdfError);
       toast.error('Failed to generate PDF invoice.');

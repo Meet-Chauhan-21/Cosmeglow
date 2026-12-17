@@ -9,7 +9,7 @@ import Select from '../../components/admin/Select';
 import { useAuth } from '../../context/AuthContext';
 import { useStore } from '../../context/StoreContext';
 import { API_BASE_URL } from '../../config';
-import { getPublicIdFromUrl, deleteCloudinaryAsset } from '../../services/cloudinary';
+import { deleteMedia } from '../../services/media';
 
 const CategoriesList: React.FC = () => {
   const { accessToken } = useAuth();
@@ -106,6 +106,7 @@ const CategoriesList: React.FC = () => {
     setUploading(true);
     const uploadFormData = new FormData();
     uploadFormData.append('image', file);
+    uploadFormData.append('folder', 'CosmeGlow/categories');
 
     try {
       const response = await fetch(`${API_BASE_URL}/admin/upload`, {
@@ -118,6 +119,7 @@ const CategoriesList: React.FC = () => {
 
       if (response.ok) {
         const data = await response.json();
+        deleteMedia(formData.image, accessToken);
         setFormData((prev) => ({ ...prev, image: data.url }));
         toast.success('Category cover image uploaded successfully!');
       } else {
@@ -697,10 +699,7 @@ const CategoriesList: React.FC = () => {
                           <button
                             type="button"
                             onClick={async () => {
-                              const publicId = getPublicIdFromUrl(formData.image);
-                              if (publicId && accessToken) {
-                                await deleteCloudinaryAsset(publicId, accessToken);
-                              }
+                              await deleteMedia(formData.image, accessToken);
                               setFormData(prev => ({ ...prev, image: '' }));
                             }}
                             className="absolute top-2 right-2 p-1.5 rounded-full bg-rose-600 hover:bg-rose-700 text-white shadow-md transition-colors cursor-pointer focus:outline-none z-20"
@@ -716,9 +715,9 @@ const CategoriesList: React.FC = () => {
                                 accept="image/*"
                                 className="hidden"
                                 onChange={(e) => {
-                                  if (e.target.files?.[0]) {
-                                    handleImageUpload(e.target.files[0]);
-                                  }
+                                  const file = e.target.files?.[0];
+                                  if (file) handleImageUpload(file);
+                                  e.target.value = '';
                                 }}
                               />
                             </label>
@@ -736,9 +735,9 @@ const CategoriesList: React.FC = () => {
                             accept="image/*"
                             className="hidden"
                             onChange={(e) => {
-                              if (e.target.files?.[0]) {
-                                handleImageUpload(e.target.files[0]);
-                              }
+                              const file = e.target.files?.[0];
+                              if (file) handleImageUpload(file);
+                              e.target.value = '';
                             }}
                           />
                         </label>
@@ -810,6 +809,7 @@ const CategoriesList: React.FC = () => {
                   <Button
                     type="submit"
                     icon={Save}
+                    disabled={uploading}
                     className="flex-1 justify-center py-2.5 text-xs font-bold shadow-xs shadow-primary/5 cursor-pointer"
                   >
                     {editingCategory ? 'Save Changes' : 'Create Category'}

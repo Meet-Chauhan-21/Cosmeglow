@@ -112,6 +112,7 @@ export const SliderBanner: React.FC = () => {
         // Phones without their own banners fall back to the desktop set (and vice versa)
         desktop={desktopBanners.length > 0 ? desktopBanners : mobileBanners}
         mobile={mobileBanners}
+        links={settings.bannerLinks}
         altPrefix="Promotion Banner"
         autoplayMs={3000}
         pauseOnHover={false}

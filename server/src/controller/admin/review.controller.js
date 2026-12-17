@@ -2,7 +2,7 @@ const mongoose = require('mongoose');
 const Review = require('../../models/review.model');
 const Product = require('../../models/product.model');
 const { recalcProductRating } = require('../review.controller');
-const { destroyImagesByUrl } = require('../../util/cloudinary.util');
+const { FOLDERS, deleteMediaFrom } = require('../../util/storage.util');
 
 const escapeRegex = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
@@ -99,7 +99,7 @@ const removeReviews = async (reviews) => {
   await Review.deleteMany({ _id: { $in: reviews.map((r) => r._id) } });
   const productIds = [...new Set(reviews.map((r) => String(r.productId)))];
   await Promise.all(productIds.map((id) => recalcProductRating(id)));
-  await destroyImagesByUrl(reviews.flatMap((r) => r.images || []));
+  await deleteMediaFrom(FOLDERS.reviews, reviews.flatMap((r) => r.images || []));
 };
 
 // @desc    Delete a single review

@@ -83,12 +83,12 @@ export const parseVideoUrl = (rawUrl: string): VideoInfo | null => {
     };
   }
 
-  // 4. Direct video URL or Cloudinary
+  // 4. Direct video URL (including videos uploaded from the admin panel)
   return {
     type: 'direct',
     embedUrl: url,
     originalUrl: url,
-    platformName: url.includes('cloudinary') ? 'Cloudinary Video' : 'Direct Video'
+    platformName: 'Direct Video'
   };
 };
 

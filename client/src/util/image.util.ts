@@ -1,4 +1,4 @@
-/** Shrink large images before upload so Cloudinary requests finish faster. */
+/** Shrink large images before upload so uploads finish faster. */
 export const compressImage = (file: File, maxWidth = 1920, quality = 0.82): Promise<File> => {
   return new Promise((resolve) => {
     if (file.size < 250 * 1024 || !file.type.startsWith('image/')) {
@@ -23,19 +23,22 @@ export const compressImage = (file: File, maxWidth = 1920, quality = 0.82): Prom
         const ctx = canvas.getContext('2d');
         if (!ctx) return resolve(file);
         ctx.drawImage(img, 0, 0, width, height);
+        // JPEG has no transparency: see-through areas of a PNG would turn black.
+        // Browsers that cannot write WebP produce a PNG instead.
+        const outputType = file.type === 'image/jpeg' ? 'image/jpeg' : 'image/webp';
         canvas.toBlob(
           (blob) => {
             if (!blob || blob.size >= file.size) {
               return resolve(file);
             }
             resolve(
-              new File([blob], file.name.replace(/\.[^/.]+$/, '.jpg'), {
-                type: 'image/jpeg',
+              new File([blob], file.name.replace(/\.[^/.]+$/, `.${blob.type.split('/')[1]}`), {
+                type: blob.type,
                 lastModified: Date.now(),
               })
             );
           },
-          'image/jpeg',
+          outputType,
           quality
         );
       };

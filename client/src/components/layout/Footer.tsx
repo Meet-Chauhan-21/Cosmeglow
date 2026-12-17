@@ -1,7 +1,7 @@
 import React from 'react';
 import { Link, useLocation } from 'react-router-dom';
 import { Container } from './Container';
-import logoImg from '../../images/logo.png';
+import StoreLogo from '../common/StoreLogo';
 import { useStore } from '../../context/StoreContext';
 
 interface FooterLink {
@@ -107,7 +107,7 @@ export const Footer: React.FC = () => {
             </div>
 
             <div className="select-none">
-              <img src={settings.logo || logoImg} alt="CosmeGlow Logo" className="h-24 w-auto object-contain opacity-90" />
+              <StoreLogo src={settings.logo} className="h-24 w-auto object-contain opacity-90" />
             </div>
           </div>
 

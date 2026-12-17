@@ -1,5 +1,5 @@
 const User = require('../../models/user.model');
-const { uploadImageBuffer, isOwnCloudinaryUrl, destroyImagesByUrl } = require('../../util/cloudinary.util');
+const { FOLDERS, uploadImage, deleteMediaFrom } = require('../../util/storage.util');
 
 const toProfileResponse = (u) => ({
   id: u._id,
@@ -92,9 +92,11 @@ const uploadAvatar = async (req, res) => {
       return res.status(404).json({ message: 'User not found.' });
     }
 
-    const { url } = await uploadImageBuffer(req.file.buffer, {
-      folder: 'CosmeGlow/avatars',
-      transformation: [{ width: 320, height: 320, crop: 'fill', gravity: 'face' }]
+    const { url } = await uploadImage(req.file.buffer, {
+      folder: FOLDERS.avatars,
+      width: 320,
+      height: 320,
+      crop: true
     });
 
     const previous = user.avatar;
@@ -102,9 +104,7 @@ const uploadAvatar = async (req, res) => {
     await user.save();
 
     // Remove the old photo only if it was one we uploaded (not a Google photo)
-    if (previous && previous !== url && isOwnCloudinaryUrl(previous)) {
-      await destroyImagesByUrl([previous]);
-    }
+    await deleteMediaFrom(FOLDERS.avatars, [previous]);
 
     return res.status(200).json({ message: 'Profile photo updated', user: toProfileResponse(user) });
   } catch (error) {
@@ -125,9 +125,7 @@ const removeAvatar = async (req, res) => {
     const previous = user.avatar;
     user.avatar = '';
     await user.save();
-    if (previous && isOwnCloudinaryUrl(previous)) {
-      await destroyImagesByUrl([previous]);
-    }
+    await deleteMediaFrom(FOLDERS.avatars, [previous]);
     return res.status(200).json({ message: 'Profile photo removed', user: toProfileResponse(user) });
   } catch (error) {
     console.error('Remove Avatar Error:', error);

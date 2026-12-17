@@ -12,7 +12,7 @@ import { fetchPublicProductById } from '../../services/products';
 import { API_BASE_URL } from '../../config';
 import Select from '../../components/admin/Select';
 import { useStore } from '../../context/StoreContext';
-import { getPublicIdFromUrl, deleteCloudinaryAsset } from '../../services/cloudinary';
+import { deleteMedia } from '../../services/media';
 import { VideoPlayer, parseVideoUrl } from '../../util/video.util';
 import { compressImage } from '../../util/image.util';
 
@@ -39,6 +39,7 @@ const ProductForm: React.FC = () => {
   const [descriptionBanners, setDescriptionBanners] = useState<string[]>([]);
   const [uploadingDescBanner, setUploadingDescBanner] = useState(false);
   const [uploadingField, setUploadingField] = useState<string | null>(null);
+  const isUploading = !!uploadingField || uploadingDescBanner;
 
   const validationSchema = Yup.object({
     name: Yup.string().required('Product name is required'),
@@ -170,6 +171,11 @@ const ProductForm: React.FC = () => {
       return;
     }
 
+    if (uploadingField) {
+      toast.error('Please wait until the current upload is finished.');
+      return;
+    }
+
     const uploadKey = typeof field === 'number' ? `gallery-${field}` : field;
     setUploadingField(uploadKey);
 
@@ -192,29 +198,15 @@ const ProductForm: React.FC = () => {
         const publicId = data.public_id;
 
         if (field === 'image') {
-          const oldUrl = formik.values.image;
-          const oldPublicId = getPublicIdFromUrl(oldUrl);
-          if (oldPublicId && accessToken) {
-            await deleteCloudinaryAsset(oldPublicId, accessToken);
-          }
+          await deleteMedia(formik.values.image, accessToken);
           formik.setFieldValue('image', uploadedUrl);
           toast.success('Product image uploaded successfully');
         } else if (field === 'hoverImage') {
-          const oldUrl = formik.values.hoverImage;
-          const oldPublicId = getPublicIdFromUrl(oldUrl);
-          if (oldPublicId && accessToken) {
-            await deleteCloudinaryAsset(oldPublicId, accessToken);
-          }
+          await deleteMedia(formik.values.hoverImage, accessToken);
           formik.setFieldValue('hoverImage', uploadedUrl);
           toast.success('Hover image uploaded successfully');
         } else if (typeof field === 'number') {
-          const oldImg = galleryImages[field];
-          if (oldImg) {
-            const oldPublicId = oldImg.public_id || getPublicIdFromUrl(oldImg.url);
-            if (oldPublicId && accessToken) {
-              await deleteCloudinaryAsset(oldPublicId, accessToken);
-            }
-          }
+          await deleteMedia(galleryImages[field]?.url, accessToken);
           setGalleryImages(prev => {
             const updated = [...prev];
             updated[field] = { public_id: publicId, url: uploadedUrl };
@@ -239,20 +231,12 @@ const ProductForm: React.FC = () => {
   };
 
   const handleRemoveGalleryImage = async (index: number) => {
-    const img = galleryImages[index];
-    const publicId = img.public_id || getPublicIdFromUrl(img.url);
-    if (publicId && accessToken) {
-      await deleteCloudinaryAsset(publicId, accessToken);
-    }
+    await deleteMedia(galleryImages[index].url, accessToken);
     setGalleryImages(prev => prev.filter((_, i) => i !== index));
   };
 
   const handleClearImage = async (field: 'image' | 'hoverImage') => {
-    const url = formik.values[field];
-    const publicId = getPublicIdFromUrl(url);
-    if (publicId && accessToken) {
-      await deleteCloudinaryAsset(publicId, accessToken);
-    }
+    await deleteMedia(formik.values[field], accessToken);
     formik.setFieldValue(field, '');
     toast.info(`${field === 'image' ? 'Product' : 'Hover'} image cleared.`);
   };
@@ -271,6 +255,11 @@ const ProductForm: React.FC = () => {
       return;
     }
 
+    if (uploadingField) {
+      toast.error('Please wait until the current upload is finished.');
+      return;
+    }
+
     setUploadingField('video');
     const uploadFormData = new FormData();
     uploadFormData.append('video', file);
@@ -286,11 +275,7 @@ const ProductForm: React.FC = () => {
 
       if (response.ok) {
         const data = await response.json();
-        const oldUrl = formik.values.video;
-        const oldPublicId = getPublicIdFromUrl(oldUrl);
-        if (oldPublicId && accessToken) {
-          await deleteCloudinaryAsset(oldPublicId, accessToken, 'video');
-        }
+        await deleteMedia(formik.values.video, accessToken);
         formik.setFieldValue('video', data.url);
         toast.success('Video uploaded successfully');
       } else {
@@ -337,7 +322,8 @@ const ProductForm: React.FC = () => {
               isBestSeller: Boolean(product.isBestSeller),
               isNewArrival: Boolean(product.isNewArrival ?? product.isNew),
               image: product.image,
-              hoverImage: product.hoverImage || '',
+              // Without a hover image of its own, a product is saved with its main image
+              hoverImage: product.hoverImage !== product.image ? product.hoverImage || '' : '',
               ingredientsText: product.ingredients?.join('\n') || '',
               volume: product.volume || '50ml',
               video: product.video || '',
@@ -452,9 +438,9 @@ const ProductForm: React.FC = () => {
                                   accept="image/*"
                                   className="hidden"
                                   onChange={(e) => {
-                                    if (e.target.files?.[0]) {
-                                      handleImageUpload(e.target.files[0], 'hoverImage');
-                                    }
+                                    const file = e.target.files?.[0];
+                                    if (file) handleImageUpload(file, 'hoverImage');
+                                    e.target.value = '';
                                   }}
                                 />
                               </label>
@@ -473,9 +459,9 @@ const ProductForm: React.FC = () => {
                               accept="image/*"
                               className="hidden"
                               onChange={(e) => {
-                                if (e.target.files?.[0]) {
-                                  handleImageUpload(e.target.files[0], 'hoverImage');
-                                }
+                                const file = e.target.files?.[0];
+                                if (file) handleImageUpload(file, 'hoverImage');
+                                e.target.value = '';
                               }}
                             />
                           </label>
@@ -749,7 +735,10 @@ const ProductForm: React.FC = () => {
                           <img src={url} alt={`Banner ${idx + 1}`} className="w-full h-24 object-cover" />
                           <button
                             type="button"
-                            onClick={() => setDescriptionBanners((prev) => prev.filter((_, i) => i !== idx))}
+                            onClick={() => {
+                              deleteMedia(url, accessToken);
+                              setDescriptionBanners((prev) => prev.filter((_, i) => i !== idx));
+                            }}
                             className="absolute top-2 right-2 p-1 bg-red-600 hover:bg-red-700 text-white rounded-full shadow-xs cursor-pointer"
                             title="Remove Banner"
                           >
@@ -790,9 +779,9 @@ const ProductForm: React.FC = () => {
                               accept="image/*"
                               className="hidden"
                               onChange={(e) => {
-                                if (e.target.files?.[0]) {
-                                  handleImageUpload(e.target.files[0], 'image');
-                                }
+                                const file = e.target.files?.[0];
+                                if (file) handleImageUpload(file, 'image');
+                                e.target.value = '';
                               }}
                             />
                           </label>
@@ -812,9 +801,9 @@ const ProductForm: React.FC = () => {
                           accept="image/*"
                           className="hidden"
                           onChange={(e) => {
-                            if (e.target.files?.[0]) {
-                              handleImageUpload(e.target.files[0], 'image');
-                            }
+                            const file = e.target.files?.[0];
+                            if (file) handleImageUpload(file, 'image');
+                            e.target.value = '';
                           }}
                         />
                       </label>
@@ -848,6 +837,7 @@ const ProductForm: React.FC = () => {
                               <button
                                 type="button"
                                 onClick={() => handleRemoveGalleryImage(index)}
+                                disabled={!!uploadingField}
                                 className="text-white text-xs font-semibold bg-red-600 hover:bg-red-700 transition-colors px-3 py-1.5 rounded-full cursor-pointer focus:outline-none shadow-sm"
                               >
                                 Remove
@@ -867,9 +857,9 @@ const ProductForm: React.FC = () => {
                               accept="image/*"
                               className="hidden"
                               onChange={(e) => {
-                                if (e.target.files?.[0]) {
-                                  handleImageUpload(e.target.files[0], index);
-                                }
+                                const file = e.target.files?.[0];
+                                if (file) handleImageUpload(file, index);
+                                e.target.value = '';
                               }}
                             />
                           </label>
@@ -947,11 +937,7 @@ const ProductForm: React.FC = () => {
                           <button
                             type="button"
                             onClick={async () => {
-                              const url = formik.values.video;
-                              const publicId = getPublicIdFromUrl(url);
-                              if (publicId && accessToken) {
-                                await deleteCloudinaryAsset(publicId, accessToken, 'video');
-                              }
+                              await deleteMedia(formik.values.video, accessToken);
                               formik.setFieldValue('video', '');
                             }}
                             className="p-1.5 rounded-xl bg-red-600 hover:bg-red-700 text-white shadow-md transition-colors cursor-pointer focus:outline-none"
@@ -989,9 +975,9 @@ const ProductForm: React.FC = () => {
                         accept="video/*"
                         className="hidden"
                         onChange={(e) => {
-                          if (e.target.files?.[0]) {
-                            handleVideoUpload(e.target.files[0]);
-                          }
+                          const file = e.target.files?.[0];
+                          if (file) handleVideoUpload(file);
+                          e.target.value = '';
                         }}
                       />
                     </label>
@@ -1035,8 +1021,12 @@ const ProductForm: React.FC = () => {
                 <Button type="button" variant="secondary" className="flex-1" onClick={() => navigate('/admin/products')}>
                   Cancel
                 </Button>
-                <Button type="submit" className="flex-1">
-                  {isEdit ? 'Update Product' : 'Create Product'}
+                <Button
+                  type="submit"
+                  className="flex-1"
+                  disabled={formik.isSubmitting || isUploading}
+                >
+                  {isUploading ? 'Uploading...' : isEdit ? 'Update Product' : 'Create Product'}
                 </Button>
               </div>
             </div>

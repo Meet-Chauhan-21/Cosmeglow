@@ -4,7 +4,6 @@ import { fallbackProducts, fetchPublicProducts } from '../services/products';
 import { API_BASE_URL } from '../config';
 import { toast } from 'sonner';
 import { trackAddToCart } from '../util/metaPixel';
-import { MOBILE_BANNER_QUERY } from '../util/banner.util';
 
 interface StoreContextType {
   cart: CartItem[];
@@ -97,11 +96,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       deliveryCharge: 40,
       enableFreeDeliveryThreshold: false,
       freeDeliveryThreshold: 500,
-      banners: [
-        'https://res.cloudinary.com/dbmisckko/image/upload/v1794590948/CosmeGlow/products/apc1slzhyg5zmjquzzvs.jpg',
-        'https://res.cloudinary.com/dbmisckko/image/upload/v1794591190/CosmeGlow/products/ynqcajjm5mt0cgcpmojd.jpg',
-        'https://res.cloudinary.com/dbmisckko/image/upload/v1794590976/CosmeGlow/products/hiehoh5hjsozlxjtkis7.jpg'
-      ],
+      banners: [],
       homepageImages: {
         spotlightProductId: '',
         spotlight: 'https://images.unsplash.com/photo-1617897903246-719242758050?q=80&w=800&auto=format&fit=crop',
@@ -130,6 +125,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       shopBanners,
       shopBanner: raw.shopBanner || shopBanners[0] || '',
       shopMobileBanners: Array.isArray(raw.shopMobileBanners) ? raw.shopMobileBanners.filter(Boolean) : [],
+      bannerLinks: Array.isArray(raw.bannerLinks) ? raw.bannerLinks : [],
     };
   };
 
@@ -215,19 +211,6 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
           } catch (e) {
             console.error(e);
           }
-
-          // Warm the cache only for the banner set this screen size will show
-          const isPhone = window.matchMedia(MOBILE_BANNER_QUERY).matches;
-          const pick = (mobile?: string[], desktop?: string[]) =>
-            isPhone && mobile && mobile.length > 0 ? mobile : desktop || [];
-          const bannerUrls = [
-            ...pick(next.mobileBanners, next.banners),
-            ...pick(next.shopMobileBanners, next.shopBanners),
-          ].filter(Boolean) as string[];
-          bannerUrls.forEach((url: string) => {
-            const img = new Image();
-            img.src = url;
-          });
         }
       } catch (err) {
         console.error('Error fetching global settings:', err);

@@ -1,7 +1,7 @@
 const mongoose = require('mongoose');
 const Review = require('../models/review.model');
 const Product = require('../models/product.model');
-const { uploadImageBuffer, isOwnCloudinaryUrl, destroyImagesByUrl } = require('../util/cloudinary.util');
+const { FOLDERS, uploadImage, isOwnMediaUrl, deleteMediaFrom } = require('../util/storage.util');
 
 const MAX_REVIEW_IMAGES = 5;
 
@@ -89,9 +89,10 @@ const uploadReviewImage = async (req, res) => {
     if (!req.file) {
       return res.status(400).json({ success: false, message: 'No image uploaded' });
     }
-    const { url } = await uploadImageBuffer(req.file.buffer, {
-      folder: 'CosmeGlow/reviews',
-      transformation: [{ width: 1200, height: 1200, crop: 'limit' }]
+    const { url } = await uploadImage(req.file.buffer, {
+      folder: FOLDERS.reviews,
+      width: 1200,
+      height: 1200
     });
     return res.status(200).json({ success: true, url });
   } catch (error) {
@@ -115,8 +116,10 @@ const createReview = async (req, res) => {
       return res.status(400).json({ success: false, message: 'Rating must be between 1 and 5' });
     }
 
-    // Only accept photos that were uploaded to our own Cloudinary account
-    const reviewImages = Array.isArray(images) ? images.filter(isOwnCloudinaryUrl) : [];
+    // Only accept photos that were uploaded through the review form
+    const reviewImages = Array.isArray(images)
+      ? images.filter((url) => isOwnMediaUrl(url, FOLDERS.reviews))
+      : [];
     if (reviewImages.length > MAX_REVIEW_IMAGES) {
       return res.status(400).json({ success: false, message: `You can attach up to ${MAX_REVIEW_IMAGES} photos` });
     }
@@ -187,7 +190,7 @@ const deleteReview = async (req, res) => {
 
     await review.deleteOne();
     await recalcProductRating(review.productId);
-    await destroyImagesByUrl(review.images);
+    await deleteMediaFrom(FOLDERS.reviews, review.images);
 
     return res.status(200).json({ success: true, message: 'Review deleted successfully' });
   } catch (error) {

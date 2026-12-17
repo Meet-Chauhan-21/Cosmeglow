@@ -339,6 +339,7 @@ export const Shop: React.FC = () => {
     <ResponsiveBanner
       desktop={shopBannersList.length > 0 ? shopBannersList : shopMobileBannersList}
       mobile={shopMobileBannersList}
+      links={settings.bannerLinks}
       altPrefix="Shop Banner"
       autoplayMs={3000}
       pauseOnHover={false}

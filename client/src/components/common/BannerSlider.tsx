@@ -1,9 +1,13 @@
 import React, { useEffect, useRef, useState } from 'react';
+import { Link } from 'react-router-dom';
 import { ChevronLeft, ChevronRight } from 'lucide-react';
+import type { BannerLinkTarget } from '../../util/banner.util';
 
 export interface BannerSlide {
   key: string;
   content: React.ReactNode;
+  /** When set, clicking anywhere on the slide opens this link */
+  link?: BannerLinkTarget | null;
 }
 
 interface BannerSliderProps {
@@ -19,6 +23,25 @@ interface BannerSliderProps {
 }
 
 const TRANSITION_MS = 550;
+
+const SlideContent: React.FC<{ slide: BannerSlide; isActive: boolean }> = ({ slide, isActive }) => {
+  if (!slide.link) return <>{slide.content}</>;
+  const linkProps = {
+    className: 'block w-full h-full cursor-pointer focus-visible:outline-2 focus-visible:-outline-offset-4',
+    // Off-screen slides must not be reachable with the Tab key
+    tabIndex: isActive ? undefined : -1,
+    draggable: false,
+  };
+  return slide.link.external ? (
+    <a href={slide.link.href} target="_blank" rel="noopener noreferrer" {...linkProps}>
+      {slide.content}
+    </a>
+  ) : (
+    <Link to={slide.link.href} {...linkProps}>
+      {slide.content}
+    </Link>
+  );
+};
 
 /**
  * Smooth, swipeable, infinitely-looping banner slider.
@@ -153,9 +176,9 @@ export const BannerSlider: React.FC<BannerSliderProps> = ({
 
   const track: BannerSlide[] = loop
     ? [
-        { key: `__clone-last-${slides[count - 1].key}`, content: slides[count - 1].content },
+        { ...slides[count - 1], key: `__clone-last-${slides[count - 1].key}` },
         ...slides,
-        { key: `__clone-first-${slides[0].key}`, content: slides[0].content }
+        { ...slides[0], key: `__clone-first-${slides[0].key}` }
       ]
     : slides;
 
@@ -191,14 +214,15 @@ export const BannerSlider: React.FC<BannerSliderProps> = ({
         >
           {track.map((slide, idx) => {
             const isClone = loop && (idx === 0 || idx === total - 1);
+            const isActive = !isClone && idx === pos;
             return (
               <div
                 key={slide.key}
                 className="relative h-full shrink-0"
                 style={{ width: `${100 / total}%` }}
-                aria-hidden={isClone || idx !== pos ? true : undefined}
+                aria-hidden={isActive ? undefined : true}
               >
-                {slide.content}
+                <SlideContent slide={slide} isActive={isActive} />
               </div>
             );
           })}

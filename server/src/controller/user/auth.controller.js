@@ -36,7 +36,7 @@ const generateTokensAndSetCookie = async (user, res) => {
 // @access  Public
 const registerUser = async (req, res) => {
   try {
-    const { name, email, password, phone, role } = req.body;
+    const { name, email, password, phone } = req.body;
 
     if (!name || !email || !password || !phone) {
       return res.status(400).json({ message: 'Please provide all required fields: name, email, password, phone' });
@@ -64,7 +64,7 @@ const registerUser = async (req, res) => {
       email: email.toLowerCase(),
       password: hashedPassword,
       phone,
-      role: role || 'user',
+      role: 'user', // never taken from the request: only an admin can make admins
       isVerified: false,
       verificationToken: token,
       verificationTokenExpires: tokenExpiry,

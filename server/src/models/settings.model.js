@@ -100,6 +100,18 @@ const settingsSchema = new mongoose.Schema(
       type: [String],
       default: []
     },
+    // Page opened when a banner is clicked. Keyed by the banner image URL, so it
+    // covers all four banner lists above and survives reordering.
+    bannerLinks: {
+      type: [
+        {
+          _id: false,
+          image: { type: String, required: true },
+          link: { type: String, required: true }
+        }
+      ],
+      default: []
+    },
     homepageImages: {
       spotlightProductId: {
         type: String,

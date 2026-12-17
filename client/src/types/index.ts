@@ -78,6 +78,12 @@ export interface CountryData {
   }[];
 }
 
+/** Page opened when the banner with this image URL is clicked */
+export interface BannerLink {
+  image: string;
+  link: string;
+}
+
 export interface AppSettings {
   email: string;
   whatsappNumber: string;
@@ -117,6 +123,7 @@ export interface AppSettings {
     shopBanner?: string;
     shopBanners?: string[];
     shopMobileBanners?: string[];
+    bannerLinks?: BannerLink[];
   }
 
 export interface CartItem {

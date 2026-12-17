@@ -7,13 +7,15 @@ import Button from '../../components/admin/Button';
 import { useAuth } from '../../context/AuthContext';
 import { useStore } from '../../context/StoreContext';
 import { API_BASE_URL } from '../../config';
-import { getPublicIdFromUrl, deleteCloudinaryAsset } from '../../services/cloudinary';
+import StoreLogo from '../../components/common/StoreLogo';
 
 const Settings: React.FC = () => {
   const { accessToken } = useAuth();
   const { updateLocalSettings } = useStore();
   const [loading, setLoading] = useState(true);
   const [uploading, setUploading] = useState(false);
+  // Saving the empty form after a failed load would wipe the stored settings
+  const [loaded, setLoaded] = useState(false);
   const colorInputRef = useRef<HTMLInputElement>(null);
 
   const triggerColorPicker = () => {
@@ -103,6 +105,7 @@ const Settings: React.FC = () => {
               enableFreeDeliveryThreshold: data.settings.enableFreeDeliveryThreshold || false,
               freeDeliveryThreshold: data.settings.freeDeliveryThreshold ?? 500,
             });
+            setLoaded(true);
           }
         }
       } catch (error) {
@@ -114,12 +117,30 @@ const Settings: React.FC = () => {
     fetchSettings();
   }, [accessToken]);
 
-  const handleLogoUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
+  /** Saves only the logo, so unsaved changes in the form stay unsaved. */
+  const saveLogo = async (logo: string): Promise<boolean> => {
+    const response = await fetch(`${API_BASE_URL}/admin/settings`, {
+      method: 'PUT',
+      headers: {
+        'Content-Type': 'application/json',
+        'Authorization': `Bearer ${accessToken}`
+      },
+      body: JSON.stringify({ logo })
+    });
+    if (!response.ok) return false;
+    // The server frees the previous logo file once the new one is saved
+    const data = await response.json();
+    updateLocalSettings(data.settings);
+    setFormData(prev => ({ ...prev, logo }));
+    return true;
+  };
 
-    const allowedTypes = ['image/jpeg', 'image/jpg', 'image/png', 'image/webp', 'image/svg+xml', 'image/avif'];
-    if (!allowedTypes.includes(file.type) && !file.type.startsWith('image/')) {
+  const handleLogoUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const input = e.target;
+    const file = input.files?.[0];
+    if (!file || !accessToken) return;
+
+    if (!file.type.startsWith('image/')) {
       toast.error('Invalid file type. Only JPG, JPEG, PNG, WEBP, AVIF, and SVG images are supported.');
       return;
     }
@@ -132,6 +153,7 @@ const Settings: React.FC = () => {
     setUploading(true);
     const uploadFormData = new FormData();
     uploadFormData.append('image', file);
+    uploadFormData.append('folder', 'CosmeGlow/logo');
 
     try {
       const response = await fetch(`${API_BASE_URL}/admin/upload`, {
@@ -142,44 +164,13 @@ const Settings: React.FC = () => {
         body: uploadFormData
       });
 
-      if (response.ok) {
-        const data = await response.json();
-        const uploadedUrl = data.url;
-
-        // If there was an old logo, delete it from Cloudinary
-        if (formData.logo && formData.logo !== uploadedUrl) {
-          const oldPublicId = getPublicIdFromUrl(formData.logo);
-          if (oldPublicId && accessToken) {
-            deleteCloudinaryAsset(oldPublicId, accessToken).catch(err => console.warn('Old logo deletion ignored:', err));
-          }
-        }
-
-        const updatedData = { ...formData, logo: uploadedUrl };
-        setFormData(updatedData);
-
-        // Auto-save the uploaded logo directly to store settings
-        if (accessToken) {
-          const saveRes = await fetch(`${API_BASE_URL}/admin/settings`, {
-            method: 'PUT',
-            headers: {
-              'Content-Type': 'application/json',
-              'Authorization': `Bearer ${accessToken}`
-            },
-            body: JSON.stringify(updatedData)
-          });
-          if (saveRes.ok) {
-            const savedJson = await saveRes.json();
-            updateLocalSettings(savedJson.settings);
-            toast.success('Logo uploaded and saved successfully!');
-          } else {
-            toast.success('Logo uploaded (click Save Settings to confirm)');
-          }
-        } else {
-          toast.success('Logo uploaded successfully');
-        }
-      } else {
+      if (!response.ok) {
         const errData = await response.json().catch(() => ({}));
-        toast.error(errData.message || 'Failed to upload logo to Cloudinary');
+        toast.error(errData.message || 'Failed to upload logo');
+      } else if (await saveLogo((await response.json()).url)) {
+        toast.success('Logo uploaded and saved successfully!');
+      } else {
+        toast.error('The logo was uploaded but could not be saved. Please try again.');
       }
     } catch (err) {
       console.error(err);
@@ -187,50 +178,30 @@ const Settings: React.FC = () => {
     } finally {
       setUploading(false);
       // Reset input value so same file can be selected again if needed
-      e.target.value = '';
+      input.value = '';
     }
   };
 
   const handleRemoveLogo = async () => {
-    if (!formData.logo) return;
-    
-    const publicId = getPublicIdFromUrl(formData.logo);
-    if (publicId && accessToken) {
-      toast.loading('Deleting logo from Cloudinary...', { id: 'delete-logo' });
-      const success = await deleteCloudinaryAsset(publicId, accessToken);
-      if (success) {
-        toast.success('Logo deleted from Cloudinary', { id: 'delete-logo' });
+    if (!formData.logo || !accessToken) return;
+    try {
+      if (await saveLogo('')) {
+        toast.success('Logo removed. The official logo is shown instead.');
       } else {
-        toast.error('Failed to delete logo from Cloudinary, cleared locally', { id: 'delete-logo' });
+        toast.error('Failed to remove the logo. Please try again.');
       }
-    }
-    
-    const updatedData = { ...formData, logo: '' };
-    setFormData(updatedData);
-
-    // Auto-save cleared logo to database
-    if (accessToken) {
-      try {
-        const saveRes = await fetch(`${API_BASE_URL}/admin/settings`, {
-          method: 'PUT',
-          headers: {
-            'Content-Type': 'application/json',
-            'Authorization': `Bearer ${accessToken}`
-          },
-          body: JSON.stringify(updatedData)
-        });
-        if (saveRes.ok) {
-          const savedJson = await saveRes.json();
-          updateLocalSettings(savedJson.settings);
-        }
-      } catch (e) {
-        console.error('Error saving cleared logo:', e);
-      }
+    } catch (err) {
+      console.error('Error removing logo:', err);
+      toast.error('Failed to remove the logo. Please try again.');
     }
   };
 
   const handleSave = async () => {
     if (!accessToken) return;
+    if (!loaded) {
+      toast.error('Settings could not be loaded. Refresh the page before saving.');
+      return;
+    }
     try {
       const response = await fetch(`${API_BASE_URL}/admin/settings`, {
         method: 'PUT',
@@ -355,11 +326,7 @@ const Settings: React.FC = () => {
                   <div>
                     <label className="block text-sm font-semibold text-gray-700 mb-2">Logo Preview</label>
                     <div className="h-14 w-36 border border-gray-200 rounded-2xl bg-slate-50/50 flex items-center justify-center overflow-hidden shadow-3xs p-1">
-                      {formData.logo ? (
-                        <img src={formData.logo} alt="Store Logo Preview" className="h-full w-auto object-contain" />
-                      ) : (
-                        <img src="/logo.png" alt="Official Logo" className="h-full w-auto object-contain opacity-80" />
-                      )}
+                      <StoreLogo src={formData.logo} alt="Store Logo Preview" className="h-full w-auto object-contain" />
                     </div>
                   </div>
                 </div>

@@ -4,6 +4,7 @@ const Order = require('../../models/order.model');
 const Settings = require('../../models/settings.model');
 const Notification = require('../../models/notification.model');
 const mongoose = require('mongoose');
+const { ownMediaUrls, cleanUpRemovedMedia } = require('../../util/mediaCleanup.util');
 
 // @desc    Get dashboard stats
 // @route   GET /api/admin/dashboard
@@ -122,6 +123,17 @@ const getSettings = async (req, res) => {
   }
 };
 
+// Only site paths ("/shop") and http(s) URLs may be used as banner links
+const isSafeBannerLink = (link) => /^\/(?![/\\])/.test(link) || /^https?:\/\//i.test(link);
+
+const cleanBannerLinks = (list) =>
+  (Array.isArray(list) ? list : [])
+    .map((item) => ({
+      image: String(item?.image || '').trim(),
+      link: String(item?.link || '').trim()
+    }))
+    .filter((item) => item.image && isSafeBannerLink(item.link));
+
 // @desc    Update admin settings
 // @route   PUT /api/admin/settings
 // @access  Private/Admin
@@ -153,13 +165,16 @@ const updateSettings = async (req, res) => {
       mobileBanners,
       shopBanner,
       shopBanners,
-      shopMobileBanners
+      shopMobileBanners,
+      bannerLinks
     } = req.body;
 
     let settings = await Settings.findOne();
     if (!settings) {
       settings = new Settings();
     }
+
+    const previousMedia = ownMediaUrls(settings);
 
     settings.email = email !== undefined ? email : settings.email;
     settings.whatsappNumber = whatsappNumber !== undefined ? whatsappNumber : settings.whatsappNumber;
@@ -191,6 +206,10 @@ const updateSettings = async (req, res) => {
       settings.shopMobileBanners = Array.isArray(shopMobileBanners) ? shopMobileBanners.filter(Boolean) : [];
       settings.markModified('shopMobileBanners');
     }
+    if (bannerLinks !== undefined) {
+      settings.bannerLinks = cleanBannerLinks(bannerLinks);
+      settings.markModified('bannerLinks');
+    }
     settings.shopBanner = shopBanner !== undefined ? shopBanner : settings.shopBanner;
     if (shopBanners !== undefined) {
       settings.shopBanners = Array.isArray(shopBanners) ? shopBanners.filter(Boolean) : [];
@@ -201,6 +220,7 @@ const updateSettings = async (req, res) => {
     }
 
     const updated = await settings.save();
+    cleanUpRemovedMedia(previousMedia, updated);
     const payload = updated.toObject ? updated.toObject() : updated;
     payload.shopBanners = Array.isArray(payload.shopBanners) ? payload.shopBanners.filter(Boolean) : [];
     payload.shopBanner = payload.shopBanner || payload.shopBanners[0] || '';
@@ -261,15 +281,8 @@ const clearNotifications = async (req, res) => {
 
 const getApiMetrics = async (req, res) => {
   try {
-    const cloudinary = require('cloudinary').v2;
+    const { isStorageConfigured, getStorageUsage } = require('../../util/storage.util');
     const shiprocketService = require('../../services/shiprocket.service');
-
-    // Configure Cloudinary
-    cloudinary.config({
-      cloud_name: process.env.CLOUDINARY_CLOUD_NAME,
-      api_key: process.env.CLOUDINARY_API_KEY,
-      api_secret: process.env.CLOUDINARY_API_SECRET
-    });
 
     // 1. Brevo Metrics
     let brevoMetrics = {
@@ -360,48 +373,27 @@ const getApiMetrics = async (req, res) => {
       brevoMetrics.status = process.env.SMTP_USER || process.env.BREVO_API_KEY ? 'SMTP Active' : 'Disconnected';
     }
 
-    // 2. Cloudinary Metrics
-    let cloudinaryMetrics = {
-      status: 'Disconnected',
-      plan: 'Free Tier',
-      totalResources: 0,
-      storageUsedGb: 0,
-      storageLimitGb: 25,
-      bandwidthUsedGb: 0,
-      bandwidthLimitGb: 25,
-      transformationsUsed: 0,
-      transformationsLimit: 25000,
+    // 2. Cloudflare R2 (image storage) metrics
+    const storageMetrics = {
+      status: 'Not configured',
+      plan: 'Free Tier (10 GB)',
+      fileCount: 0,
+      storageUsedMb: 0,
+      storageLimitMb: 10000,
       apiConnected: false
     };
 
-    if (process.env.CLOUDINARY_API_KEY && process.env.CLOUDINARY_API_SECRET) {
+    if (isStorageConfigured()) {
       try {
-        const usage = await cloudinary.api.usage();
-        if (usage) {
-          cloudinaryMetrics = {
-            status: 'Connected',
-            plan: 'Free Tier (25 Credits)',
-            totalResources: usage.resources?.usage || 0,
-            storageUsedGb: parseFloat((usage.storage?.usage / (1024 * 1024 * 1024)).toFixed(3)) || 0,
-            storageLimitGb: parseFloat((usage.storage?.limit / (1024 * 1024 * 1024)).toFixed(1)) || 25,
-            bandwidthUsedGb: parseFloat((usage.bandwidth?.usage / (1024 * 1024 * 1024)).toFixed(3)) || 0,
-            bandwidthLimitGb: parseFloat((usage.bandwidth?.limit / (1024 * 1024 * 1024)).toFixed(1)) || 25,
-            transformationsUsed: usage.transformations?.usage || 0,
-            transformationsLimit: usage.transformations?.limit || 25000,
-            apiConnected: true
-          };
-        }
+        const usage = await getStorageUsage();
+        storageMetrics.status = 'Connected';
+        storageMetrics.fileCount = usage.fileCount;
+        storageMetrics.storageUsedMb = parseFloat((usage.bytes / 1e6).toFixed(2));
+        storageMetrics.apiConnected = true;
       } catch (err) {
-        console.error('Error fetching Cloudinary usage:', err);
+        console.error('Error fetching R2 usage:', err.message);
+        storageMetrics.status = 'Connection error';
       }
-    }
-
-    if (!cloudinaryMetrics.apiConnected) {
-      const activeProductsCount = await Product.countDocuments();
-      cloudinaryMetrics.totalResources = activeProductsCount * 2 + 5;
-      cloudinaryMetrics.storageUsedGb = parseFloat((cloudinaryMetrics.totalResources * 0.002).toFixed(3));
-      cloudinaryMetrics.transformationsUsed = activeProductsCount * 12;
-      cloudinaryMetrics.status = process.env.CLOUDINARY_CLOUD_NAME ? 'Configured' : 'Disconnected';
     }
 
     // 3. Shiprocket Metrics
@@ -525,7 +517,7 @@ const getApiMetrics = async (req, res) => {
       success: true,
       metrics: {
         brevo: brevoMetrics,
-        cloudinary: cloudinaryMetrics,
+        storage: storageMetrics,
         shiprocket: shiprocketMetrics,
         mongodb: mongodbMetrics
       }

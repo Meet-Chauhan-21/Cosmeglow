@@ -7,6 +7,24 @@ import Button from '../../components/admin/Button';
 import { useAuth } from '../../context/AuthContext';
 import { API_BASE_URL } from '../../config';
 
+interface StorageMetrics {
+  status: string;
+  plan: string;
+  fileCount: number;
+  storageUsedMb: number;
+  storageLimitMb: number;
+  apiConnected: boolean;
+}
+
+const NO_STORAGE: StorageMetrics = {
+  status: 'Unknown',
+  plan: 'Free Tier (10 GB)',
+  fileCount: 0,
+  storageUsedMb: 0,
+  storageLimitMb: 10000,
+  apiConnected: false,
+};
+
 interface Metrics {
   brevo: {
     status: string;
@@ -17,18 +35,8 @@ interface Metrics {
     remainingCredits: number;
     apiConnected: boolean;
   };
-  cloudinary: {
-    status: string;
-    plan: string;
-    totalResources: number;
-    storageUsedGb: number;
-    storageLimitGb: number;
-    bandwidthUsedGb: number;
-    bandwidthLimitGb: number;
-    transformationsUsed: number;
-    transformationsLimit: number;
-    apiConnected: boolean;
-  };
+  /** Missing while an older server version is still running */
+  storage?: StorageMetrics;
   shiprocket: {
     status: string;
     walletBalance: number;
@@ -55,7 +63,7 @@ const ApiMetrics: React.FC = () => {
   const { accessToken } = useAuth();
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
-  const [activeTab, setActiveTab] = useState<'overview' | 'brevo' | 'cloudinary' | 'shiprocket' | 'mongodb'>('overview');
+  const [activeTab, setActiveTab] = useState<'overview' | 'brevo' | 'storage' | 'shiprocket' | 'mongodb'>('overview');
   const [metrics, setMetrics] = useState<Metrics | null>(null);
 
   // Test Email State
@@ -136,8 +144,9 @@ const ApiMetrics: React.FC = () => {
   }
 
   const brevoPct = metrics ? Math.round((metrics.brevo.emailsSentToday / metrics.brevo.dailyLimit) * 100) : 0;
-  const cloudStoragePct = metrics ? Math.round((metrics.cloudinary.storageUsedGb / metrics.cloudinary.storageLimitGb) * 100) : 0;
-  const cloudTransPct = metrics ? Math.round((metrics.cloudinary.transformationsUsed / metrics.cloudinary.transformationsLimit) * 100) : 0;
+  const storage = metrics?.storage ?? NO_STORAGE;
+  const storagePct = parseFloat(((storage.storageUsedMb / storage.storageLimitMb) * 100).toFixed(2));
+  const storageText = `${storage.storageUsedMb} MB / ${storage.storageLimitMb / 1000} GB`;
   const mongoStoragePct = metrics ? Math.max(0.1, parseFloat(((metrics.mongodb.storageUsedMb / metrics.mongodb.storageLimitMb) * 100).toFixed(2))) : 0;
 
   return (
@@ -165,7 +174,7 @@ const ApiMetrics: React.FC = () => {
           {[
             { id: 'overview', label: 'Overview', icon: Sparkles },
             { id: 'brevo', label: 'Brevo (Emails)', icon: Mail },
-            { id: 'cloudinary', label: 'Cloudinary (Storage)', icon: Cloud },
+            { id: 'storage', label: 'Cloudflare R2 (Images)', icon: Cloud },
             { id: 'shiprocket', label: 'Shiprocket (Logistics)', icon: Truck },
             { id: 'mongodb', label: 'MongoDB (Database)', icon: Database },
           ].map((tab) => (
@@ -218,31 +227,31 @@ const ApiMetrics: React.FC = () => {
                 </div>
               </div>
 
-              {/* Cloudinary Card */}
+              {/* Image storage card */}
               <div className="bg-white border border-border-gray/30 rounded-3xl p-6 shadow-3xs flex flex-col justify-between space-y-4">
                 <div className="flex justify-between items-start">
                   <div className="w-10 h-10 rounded-2xl bg-blue-50 border border-blue-100 flex items-center justify-center text-blue-600">
                     <Cloud size={18} />
                   </div>
                   <span className={`px-2 py-0.5 rounded text-[10px] font-bold tracking-wide uppercase ${
-                    metrics.cloudinary.status.includes('Connected') || metrics.cloudinary.status.includes('Configured')
+                    storage.apiConnected
                       ? 'bg-emerald-50 text-emerald-700 border border-emerald-150'
                       : 'bg-slate-100 text-slate-600 border border-slate-200'
                   }`}>
-                    {metrics.cloudinary.status}
+                    {storage.status}
                   </span>
                 </div>
                 <div>
-                  <h3 className="text-sm font-bold text-gray-800 font-display">Cloudinary Media CDN</h3>
-                  <span className="text-[10px] text-gray-400 block mt-0.5">Plan: {metrics.cloudinary.plan}</span>
+                  <h3 className="text-sm font-bold text-gray-800 font-display">Cloudflare R2 Image Storage</h3>
+                  <span className="text-[10px] text-gray-400 block mt-0.5">Plan: {storage.plan}</span>
                 </div>
                 <div className="space-y-1 pt-2">
                   <div className="flex justify-between text-[11px] text-gray-500">
-                    <span>Cloud Storage ({cloudStoragePct}%)</span>
-                    <span className="font-semibold text-gray-800">{metrics.cloudinary.storageUsedGb} GB / {metrics.cloudinary.storageLimitGb} GB</span>
+                    <span>Storage Used ({storagePct}%)</span>
+                    <span className="font-semibold text-gray-800">{storageText}</span>
                   </div>
                   <div className="w-full bg-slate-100 h-1.5 rounded-full overflow-hidden">
-                    <div className="bg-blue-600 h-full transition-all duration-500" style={{ width: `${Math.min(100, cloudStoragePct)}%` }} />
+                    <div className="bg-blue-600 h-full transition-all duration-500" style={{ width: `${Math.min(100, storagePct)}%` }} />
                   </div>
                 </div>
               </div>
@@ -331,16 +340,16 @@ const ApiMetrics: React.FC = () => {
                   <div className="flex items-start gap-3">
                     <div className="w-2.5 h-2.5 rounded-full bg-blue-600 mt-1" />
                     <div>
-                      <span className="font-semibold text-gray-800 block font-display text-sm">Cloudinary Media SDK</span>
-                      <span className="text-[11px] text-gray-400">Access to dynamic image uploads, storage, and assets transformation.</span>
+                      <span className="font-semibold text-gray-800 block font-display text-sm">Cloudflare R2 Storage</span>
+                      <span className="text-[11px] text-gray-400">Stores and delivers product images, banners and videos.</span>
                     </div>
                   </div>
                   <span className={`px-2.5 py-1 rounded-full text-[10px] font-bold uppercase tracking-wider ${
-                    metrics.cloudinary.apiConnected 
+                    storage.apiConnected
                       ? 'bg-emerald-100 text-emerald-800' 
                       : 'bg-red-100 text-red-800'
                   }`}>
-                    {metrics.cloudinary.apiConnected ? 'Active' : 'Offline'}
+                    {storage.apiConnected ? 'Active' : 'Offline'}
                   </span>
                 </div>
 
@@ -459,59 +468,38 @@ const ApiMetrics: React.FC = () => {
           </div>
         )}
 
-        {/* Cloudinary Details */}
-        {activeTab === 'cloudinary' && metrics && (
+        {/* Image storage details */}
+        {activeTab === 'storage' && metrics && (
           <div className="space-y-6">
-            {/* Storage Progress sliders */}
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
-              {/* transformations */}
-              <div className="bg-white border border-border-gray/30 rounded-3xl p-6 shadow-3xs space-y-4 text-left">
-                <div className="flex justify-between items-center text-xs font-sans text-gray-500">
-                  <span className="font-semibold">Transformations</span>
-                  <span className="font-bold text-gray-850">{metrics.cloudinary.transformationsUsed} / {metrics.cloudinary.transformationsLimit}</span>
-                </div>
-                <div className="w-full bg-slate-100 h-2 rounded-full overflow-hidden">
-                  <div className="bg-blue-600 h-full" style={{ width: `${Math.min(100, cloudTransPct)}%` }} />
-                </div>
-                <span className="text-[10px] text-gray-400 font-sans leading-relaxed block">
-                  Automatically generated thumbnails, crop versions, and dynamic resized image assets count.
-                </span>
-              </div>
-
-              {/* storage */}
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
               <div className="bg-white border border-border-gray/30 rounded-3xl p-6 shadow-3xs space-y-4 text-left">
                 <div className="flex justify-between items-center text-xs font-sans text-gray-500">
                   <span className="font-semibold">Storage Space</span>
-                  <span className="font-bold text-gray-850">{metrics.cloudinary.storageUsedGb.toFixed(3)} GB / {metrics.cloudinary.storageLimitGb} GB</span>
+                  <span className="font-bold text-gray-850">{storageText}</span>
                 </div>
                 <div className="w-full bg-slate-100 h-2 rounded-full overflow-hidden">
-                  <div className="bg-emerald-600 h-full" style={{ width: `${Math.min(100, cloudStoragePct)}%` }} />
+                  <div className="bg-emerald-600 h-full" style={{ width: `${Math.min(100, storagePct)}%` }} />
                 </div>
                 <span className="text-[10px] text-gray-400 font-sans leading-relaxed block">
-                  Total file sizes of original uploaded files, product layouts, and store logos on the Cloudinary CDN.
+                  Total size of all uploaded product images, banners, review photos, logos and videos.
                 </span>
               </div>
 
-              {/* assets count */}
               <div className="bg-white border border-border-gray/30 rounded-3xl p-6 shadow-3xs space-y-4 text-left">
                 <div className="flex justify-between items-center text-xs font-sans text-gray-500">
-                  <span className="font-semibold">Asset Resources</span>
-                  <span className="font-bold text-gray-850">{metrics.cloudinary.totalResources} Assets</span>
-                </div>
-                <div className="w-full bg-slate-100 h-2 rounded-full overflow-hidden">
-                  <div className="bg-indigo-600 h-full" style={{ width: '4%' }} />
+                  <span className="font-semibold">Stored Files</span>
+                  <span className="font-bold text-gray-850">{storage.fileCount}</span>
                 </div>
                 <span className="text-[10px] text-gray-400 font-sans leading-relaxed block">
-                  Total unique image nodes, videos, and settings icons mapped under the Cloudinary storage index.
+                  Status: {storage.status}. Images and videos that are currently in the storage bucket.
                 </span>
               </div>
             </div>
 
-            {/* Cloudinary credentials warning info */}
             <div className="p-4 bg-blue-50 border border-blue-150 rounded-2xl flex items-start gap-3">
               <AlertCircle className="text-blue-600 shrink-0 mt-0.5" size={16} />
               <div className="text-xs text-blue-900 leading-relaxed font-sans">
-                <strong>Cloudinary Free Quota Usage:</strong> The Cloudinary Free Plan details are verified in real-time. Cloudinary allocates 25 monthly credits. 1 credit equals 1,000 transformations, or 1 GB of storage, or 1 GB of bandwidth.
+                <strong>Cloudflare R2 free plan:</strong> 10 GB of storage per month, with no charge for bandwidth. Above 10 GB, Cloudflare bills only for the extra storage and images keep working.
               </div>
             </div>
           </div>

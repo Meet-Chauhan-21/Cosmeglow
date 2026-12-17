@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useMemo, useRef } from 'react';
 import {
   Save,
   Image,
@@ -16,19 +16,23 @@ import { toast } from 'sonner';
 import AdminLayout from '../../components/admin/AdminLayout';
 import Card from '../../components/admin/Card';
 import Button from '../../components/admin/Button';
-import BannerSetManager from '../../components/admin/BannerSetManager';
+import BannerSetManager, { type BannerLinkGroup } from '../../components/admin/BannerSetManager';
 import { useAuth } from '../../context/AuthContext';
 import { useStore } from '../../context/StoreContext';
 import { API_BASE_URL } from '../../config';
-import { getPublicIdFromUrl, deleteCloudinaryAsset } from '../../services/cloudinary';
+import { deleteMedia } from '../../services/media';
 import { compressImage } from '../../util/image.util';
+import { resolveBannerLink } from '../../util/banner.util';
+import type { AppSettings } from '../../types';
 
 const formatINR = (value: number) => `₹${Number(value || 0).toLocaleString('en-IN', { maximumFractionDigits: 2 })}`;
 
 const HomepageImages: React.FC = () => {
   const { accessToken } = useAuth();
-  const { settings, updateLocalSettings, products } = useStore();
+  const { updateLocalSettings, products, categories } = useStore();
   const [loading, setLoading] = useState(true);
+  const [loadFailed, setLoadFailed] = useState(false);
+  const [homepageImages, setHomepageImages] = useState<AppSettings['homepageImages']>();
   const [uploadingField, setUploadingField] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
 
@@ -37,6 +41,35 @@ const HomepageImages: React.FC = () => {
   const [mobileBanners, setMobileBanners] = useState<string[]>([]);
   const [shopBanners, setShopBanners] = useState<string[]>([]);
   const [shopMobileBanners, setShopMobileBanners] = useState<string[]>([]);
+  // Click link of every banner above, keyed by banner image URL
+  const [bannerLinks, setBannerLinks] = useState<Record<string, string>>({});
+
+  const changeBannerLink = (imageUrl: string, link: string) =>
+    setBannerLinks((prev) => ({ ...prev, [imageUrl]: link }));
+
+  const bannerLinkGroups: BannerLinkGroup[] = useMemo(
+    () =>
+      [
+        {
+          label: 'Pages',
+          options: [
+            { label: 'All products (Shop)', value: '/shop' },
+            { label: 'Homepage', value: '/' },
+          ],
+        },
+        {
+          label: 'Categories',
+          options: categories
+            .filter((c) => c.isActive)
+            .map((c) => ({ label: c.name, value: `/shop?category=${encodeURIComponent(c.slug || c.name)}` })),
+        },
+        {
+          label: 'Products',
+          options: products.map((p) => ({ label: p.name, value: `/product/${p.id}` })),
+        },
+      ].filter((group) => group.options.length > 0),
+    [categories, products]
+  );
 
   // Custom product dropdown state
   const [spotlightProductId, setSpotlightProductId] = useState<string>('');
@@ -71,29 +104,43 @@ const HomepageImages: React.FC = () => {
     return () => document.removeEventListener('mousedown', handleOutsideClick);
   }, []);
 
+  // Fill the form once, from the server: the copy kept in the browser may be out
+  // of date, and refilling later would throw away changes made in the meantime
   useEffect(() => {
-    const loadSettings = () => {
-      if (settings) {
-        setImages({
-          aboutMain: settings.homepageImages?.about?.main || 'https://images.unsplash.com/photo-1540555700478-4be289fbecef?q=80&w=800&auto=format&fit=crop',
-          aboutSecondary: settings.homepageImages?.about?.secondary || 'https://images.unsplash.com/photo-1608248597279-f99d160bfcbc?q=80&w=600&auto=format&fit=crop',
+    if (!accessToken) return;
+    let cancelled = false;
+
+    const loadSettings = async () => {
+      try {
+        const response = await fetch(`${API_BASE_URL}/admin/settings`, {
+          headers: { 'Authorization': `Bearer ${accessToken}` },
         });
-        setBanners(settings.banners || []);
-        setMobileBanners(settings.mobileBanners || []);
-        setShopBanners(
-          settings.shopBanners && settings.shopBanners.length > 0
-            ? settings.shopBanners
-            : settings.shopBanner
-              ? [settings.shopBanner]
-              : []
-        );
-        setShopMobileBanners(settings.shopMobileBanners || []);
-        setSpotlightProductId(settings.homepageImages?.spotlightProductId || '');
+        if (!response.ok) throw new Error(`Status ${response.status}`);
+        const saved: AppSettings = (await response.json()).settings;
+        if (cancelled) return;
+
+        setImages({
+          aboutMain: saved.homepageImages?.about?.main || 'https://images.unsplash.com/photo-1540555700478-4be289fbecef?q=80&w=800&auto=format&fit=crop',
+          aboutSecondary: saved.homepageImages?.about?.secondary || 'https://images.unsplash.com/photo-1608248597279-f99d160bfcbc?q=80&w=600&auto=format&fit=crop',
+        });
+        setBanners((saved.banners || []).filter(Boolean));
+        setMobileBanners(saved.mobileBanners || []);
+        setShopBanners(saved.shopBanners?.length ? saved.shopBanners : saved.shopBanner ? [saved.shopBanner] : []);
+        setShopMobileBanners(saved.shopMobileBanners || []);
+        setBannerLinks(Object.fromEntries((saved.bannerLinks || []).map(({ image, link }) => [image, link])));
+        setSpotlightProductId(saved.homepageImages?.spotlightProductId || '');
+        setHomepageImages(saved.homepageImages);
+        setLoading(false);
+      } catch (error) {
+        console.error('Error loading homepage settings:', error);
+        if (!cancelled) setLoadFailed(true);
       }
-      setLoading(false);
     };
     loadSettings();
-  }, [settings]);
+    return () => {
+      cancelled = true;
+    };
+  }, [accessToken]);
 
   const handleImageUpload = async (file: File, field: 'aboutMain' | 'aboutSecondary') => {
     if (!file) return;
@@ -126,11 +173,7 @@ const HomepageImages: React.FC = () => {
 
       if (response.ok) {
         const data = await response.json();
-        const oldUrl = images[field];
-        const oldPublicId = getPublicIdFromUrl(oldUrl);
-        if (oldPublicId && accessToken) {
-          await deleteCloudinaryAsset(oldPublicId, accessToken);
-        }
+        await deleteMedia(images[field], accessToken);
         setImages((prev) => ({ ...prev, [field]: data.url }));
         toast.success(`About Section image uploaded successfully!`);
       } else {
@@ -147,15 +190,26 @@ const HomepageImages: React.FC = () => {
 
   const handleSave = async () => {
     if (!accessToken) return;
+
+    const usedBanners = Array.from(new Set([...banners, ...mobileBanners, ...shopBanners, ...shopMobileBanners]));
+    if (usedBanners.some((url) => bannerLinks[url]?.trim() && !resolveBannerLink(bannerLinks[url]))) {
+      toast.error('One of the banner links is not valid. Fix it before saving.');
+      return;
+    }
+    const linksToSave = usedBanners.flatMap((image) => {
+      const target = resolveBannerLink(bannerLinks[image]);
+      return target ? [{ image, link: target.href }] : [];
+    });
+
     setSaving(true);
     try {
+      // Only what this page edits; everything else stays as it is on the server
       const payload = {
-        ...settings,
         shopBanner: shopBanners[0] || '',
         shopBanners,
         shopMobileBanners,
         homepageImages: {
-          ...settings.homepageImages,
+          ...homepageImages,
           spotlightProductId: spotlightProductId,
           about: {
             main: images.aboutMain,
@@ -164,6 +218,7 @@ const HomepageImages: React.FC = () => {
         },
         banners,
         mobileBanners,
+        bannerLinks: linksToSave,
       };
 
       const response = await fetch(`${API_BASE_URL}/admin/settings`, {
@@ -177,29 +232,7 @@ const HomepageImages: React.FC = () => {
 
       if (response.ok) {
         const data = await response.json();
-
-        // Banners removed in this edit are no longer used anywhere: free them on Cloudinary
-        const previouslySaved = [
-          ...(settings.banners || []),
-          ...(settings.mobileBanners || []),
-          ...(settings.shopBanners || []),
-          ...(settings.shopMobileBanners || []),
-        ];
-        const stillUsed = new Set([...banners, ...mobileBanners, ...shopBanners, ...shopMobileBanners]);
-        const removed = Array.from(new Set(previouslySaved.filter((url) => url && !stillUsed.has(url))));
-        removed.forEach((url) => {
-          const publicId = getPublicIdFromUrl(url);
-          if (publicId) deleteCloudinaryAsset(publicId, accessToken);
-        });
-
-        updateLocalSettings({
-          ...data.settings,
-          banners,
-          mobileBanners,
-          shopBanners,
-          shopMobileBanners,
-          shopBanner: shopBanners[0] || '',
-        });
+        updateLocalSettings(data.settings);
         toast.success('Homepage settings updated successfully!');
       } else {
         toast.error('Failed to update homepage settings.');
@@ -227,7 +260,11 @@ const HomepageImages: React.FC = () => {
     return (
       <AdminLayout title="Homepage Content">
         <div className="flex items-center justify-center min-h-[400px]">
-          <div className="w-10 h-10 border-4 border-primary/20 border-t-primary rounded-full animate-spin" />
+          {loadFailed ? (
+            <p className="text-sm text-slate-500">Homepage settings could not be loaded. Please refresh the page.</p>
+          ) : (
+            <div className="w-10 h-10 border-4 border-primary/20 border-t-primary rounded-full animate-spin" />
+          )}
         </div>
       </AdminLayout>
     );
@@ -241,7 +278,7 @@ const HomepageImages: React.FC = () => {
             <h2 className="text-base font-bold text-slate-800">Homepage Layout & Media</h2>
             <p className="text-xs text-slate-400 mt-0.5">Configure the slider banner, spotlight product under banner, and about section visuals.</p>
           </div>
-          <Button icon={Save} size="sm" onClick={handleSave} disabled={saving}>
+          <Button icon={Save} size="sm" onClick={handleSave} disabled={saving || !!uploadingField}>
             {saving ? 'Saving Changes...' : 'Save Changes'}
           </Button>
         </div>
@@ -255,6 +292,9 @@ const HomepageImages: React.FC = () => {
               mobile={mobileBanners}
               onDesktopChange={setBanners}
               onMobileChange={setMobileBanners}
+              links={bannerLinks}
+              onLinkChange={changeBannerLink}
+              linkGroups={bannerLinkGroups}
               folder="CosmeGlow/home-banners"
               pageLabel="homepage"
               accessToken={accessToken}
@@ -268,6 +308,9 @@ const HomepageImages: React.FC = () => {
               mobile={shopMobileBanners}
               onDesktopChange={setShopBanners}
               onMobileChange={setShopMobileBanners}
+              links={bannerLinks}
+              onLinkChange={changeBannerLink}
+              linkGroups={bannerLinkGroups}
               folder="CosmeGlow/shop-banners"
               pageLabel="shop page"
               accessToken={accessToken}
@@ -548,6 +591,7 @@ const HomepageImages: React.FC = () => {
                       onChange={(e) => {
                         const file = e.target.files?.[0];
                         if (file) handleImageUpload(file, 'aboutMain');
+                        e.target.value = '';
                       }}
                       className="hidden"
                     />
@@ -599,6 +643,7 @@ const HomepageImages: React.FC = () => {
                       onChange={(e) => {
                         const file = e.target.files?.[0];
                         if (file) handleImageUpload(file, 'aboutSecondary');
+                        e.target.value = '';
                       }}
                       className="hidden"
                     />

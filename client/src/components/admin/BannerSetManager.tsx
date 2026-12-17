@@ -10,6 +10,8 @@ import {
   Trash2,
   AlertTriangle,
   Image as ImageIcon,
+  Link2,
+  X,
 } from 'lucide-react';
 import { toast } from 'sonner';
 import { API_BASE_URL } from '../../config';
@@ -19,16 +21,27 @@ import {
   MOBILE_BANNER_SIZE,
   DESKTOP_BANNER_RATIO,
   MOBILE_BANNER_RATIO,
+  resolveBannerLink,
 } from '../../util/banner.util';
 
 type Device = 'desktop' | 'mobile';
 
+export interface BannerLinkGroup {
+  label: string;
+  options: { label: string; value: string }[];
+}
+
 interface BannerSetManagerProps {
   desktop: string[];
   mobile: string[];
-  onDesktopChange: (next: string[]) => void;
-  onMobileChange: (next: string[]) => void;
-  /** Cloudinary folder for desktop uploads; phone uploads go to `${folder}-mobile` */
+  onDesktopChange: React.Dispatch<React.SetStateAction<string[]>>;
+  onMobileChange: React.Dispatch<React.SetStateAction<string[]>>;
+  /** Page opened when a banner is clicked, keyed by banner image URL */
+  links: Record<string, string>;
+  onLinkChange: (imageUrl: string, link: string) => void;
+  /** Store pages offered in the link dropdown */
+  linkGroups: BannerLinkGroup[];
+  /** Storage folder for desktop uploads; phone uploads go to `${folder}-mobile` */
   folder: string;
   /** Where the banners appear, used in help text (e.g. "homepage") */
   pageLabel: string;
@@ -62,6 +75,9 @@ export const BannerSetManager: React.FC<BannerSetManagerProps> = ({
   mobile,
   onDesktopChange,
   onMobileChange,
+  links,
+  onLinkChange,
+  linkGroups,
   folder,
   pageLabel,
   accessToken,
@@ -123,7 +139,7 @@ export const BannerSetManager: React.FC<BannerSetManagerProps> = ({
         }
       }
       if (uploaded.length > 0) {
-        setList([...list, ...uploaded]);
+        setList((current) => [...current, ...uploaded]);
         setActiveIdx(list.length);
         toast.success(
           `${uploaded.length} ${info.label.toLowerCase()} banner${uploaded.length > 1 ? 's' : ''} added. Click "Save Changes" to publish.`
@@ -212,7 +228,8 @@ export const BannerSetManager: React.FC<BannerSetManagerProps> = ({
       <div className="bg-slate-50 border border-slate-100 rounded-2xl px-4 py-3 text-[11px] text-slate-500 leading-relaxed font-sans">
         <span className="font-bold text-slate-700">{info.hint}</span> Upload at exactly{' '}
         <span className="font-bold text-slate-800">{info.size}</span> — the {pageLabel} banner frame has this shape, so
-        images of any other shape get their edges cut off. Keep text and products away from the edges.
+        images of any other shape get their edges cut off. Keep text and products away from the edges. Set a link on each
+        slide to choose the page that opens when a customer clicks it.
       </div>
 
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
@@ -273,85 +290,148 @@ export const BannerSetManager: React.FC<BannerSetManagerProps> = ({
               No {info.label.toLowerCase()} slides yet. Use the upload button above.
             </div>
           ) : (
-            <div className="space-y-2.5 max-h-96 overflow-y-auto pr-1">
+            <div className="space-y-2.5 max-h-[30rem] overflow-y-auto pr-1">
               {list.map((url, idx) => {
                 const d = dims[url];
                 const mismatch = isWrongShape(d, info.ratio);
+                const link = links[url] || '';
+                const target = resolveBannerLink(link);
+                const isInvalidLink = !!link.trim() && !target;
+                const isListedPage = linkGroups.some((g) => g.options.some((o) => o.value === link));
                 return (
                   <div
                     key={`${idx}-${url}`}
-                    draggable
-                    onDragStart={() => setDraggedIdx(idx)}
                     onDragOver={(e) => e.preventDefault()}
-                    onDrop={() => {
+                    onDrop={(e) => {
+                      e.preventDefault();
                       if (draggedIdx !== null) move(draggedIdx, idx);
                       setDraggedIdx(null);
                     }}
-                    onDragEnd={() => setDraggedIdx(null)}
                     onClick={() => setActiveIdx(idx)}
-                    className={`flex items-center gap-3 p-2.5 border rounded-2xl transition-all cursor-pointer ${
+                    className={`border rounded-2xl transition-all cursor-pointer ${
                       idx === safeActive ? 'border-emerald-500/50 bg-emerald-50/30' : 'border-slate-200 bg-white hover:border-slate-300'
                     } ${draggedIdx === idx ? 'opacity-40 border-dashed' : ''}`}
                   >
-                    <div className="cursor-grab active:cursor-grabbing text-slate-400 hover:text-slate-700 p-1" title="Drag to reorder">
-                      <GripVertical size={16} />
-                    </div>
-                    <div className="flex flex-col shrink-0" onClick={(e) => e.stopPropagation()}>
-                      <button
-                        type="button"
-                        disabled={idx === 0}
-                        onClick={() => move(idx, idx - 1)}
-                        className="p-0.5 text-slate-400 hover:text-slate-800 disabled:opacity-20 disabled:cursor-not-allowed cursor-pointer"
-                        title="Move up"
-                      >
-                        <ChevronUp size={14} />
-                      </button>
-                      <button
-                        type="button"
-                        disabled={idx === list.length - 1}
-                        onClick={() => move(idx, idx + 1)}
-                        className="p-0.5 text-slate-400 hover:text-slate-800 disabled:opacity-20 disabled:cursor-not-allowed cursor-pointer"
-                        title="Move down"
-                      >
-                        <ChevronDown size={14} />
-                      </button>
-                    </div>
+                    {/* Only this row is draggable, so text in the link box below can be selected */}
                     <div
-                      className={`bg-slate-100 rounded-lg overflow-hidden shrink-0 border border-slate-200/60 ${
-                        device === 'mobile' ? 'w-10 h-10' : 'w-20 h-10'
-                      }`}
+                      draggable
+                      onDragStart={() => setDraggedIdx(idx)}
+                      onDragEnd={() => setDraggedIdx(null)}
+                      className="flex items-center gap-3 p-2.5"
                     >
-                      <img
-                        src={url}
-                        alt={`Slide ${idx + 1}`}
-                        className="w-full h-full object-cover"
-                        onLoad={(e) => recordDims(url, e.currentTarget)}
-                      />
+                      <div className="cursor-grab active:cursor-grabbing text-slate-400 hover:text-slate-700 p-1" title="Drag to reorder">
+                        <GripVertical size={16} />
+                      </div>
+                      <div className="flex flex-col shrink-0" onClick={(e) => e.stopPropagation()}>
+                        <button
+                          type="button"
+                          disabled={idx === 0}
+                          onClick={() => move(idx, idx - 1)}
+                          className="p-0.5 text-slate-400 hover:text-slate-800 disabled:opacity-20 disabled:cursor-not-allowed cursor-pointer"
+                          title="Move up"
+                        >
+                          <ChevronUp size={14} />
+                        </button>
+                        <button
+                          type="button"
+                          disabled={idx === list.length - 1}
+                          onClick={() => move(idx, idx + 1)}
+                          className="p-0.5 text-slate-400 hover:text-slate-800 disabled:opacity-20 disabled:cursor-not-allowed cursor-pointer"
+                          title="Move down"
+                        >
+                          <ChevronDown size={14} />
+                        </button>
+                      </div>
+                      <div
+                        className={`bg-slate-100 rounded-lg overflow-hidden shrink-0 border border-slate-200/60 ${
+                          device === 'mobile' ? 'w-10 h-10' : 'w-20 h-10'
+                        }`}
+                      >
+                        <img
+                          src={url}
+                          alt={`Slide ${idx + 1}`}
+                          className="w-full h-full object-cover"
+                          onLoad={(e) => recordDims(url, e.currentTarget)}
+                        />
+                      </div>
+                      <div className="flex-1 min-w-0">
+                        <span className="text-xs font-bold text-slate-800 block">
+                          {info.label} Slide #{idx + 1}
+                        </span>
+                        <span className="text-[10px] text-slate-400 font-mono block mt-0.5">
+                          {d ? `${d.w} × ${d.h}px` : 'Loading size...'}
+                        </span>
+                        {mismatch && (
+                          <span className="text-[10px] text-amber-600 font-semibold flex items-center gap-1 mt-0.5">
+                            <AlertTriangle size={11} /> Not {info.size} — edges will be cropped
+                          </span>
+                        )}
+                      </div>
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          remove(idx);
+                        }}
+                        className="p-2 bg-rose-50 text-rose-600 hover:bg-rose-100 rounded-lg transition cursor-pointer shrink-0"
+                        title="Remove banner"
+                      >
+                        <Trash2 size={14} />
+                      </button>
                     </div>
-                    <div className="flex-1 min-w-0">
-                      <span className="text-xs font-bold text-slate-800 block">
-                        {info.label} Slide #{idx + 1}
-                      </span>
-                      <span className="text-[10px] text-slate-400 font-mono block mt-0.5">
-                        {d ? `${d.w} × ${d.h}px` : 'Loading size...'}
-                      </span>
-                      {mismatch && (
-                        <span className="text-[10px] text-amber-600 font-semibold flex items-center gap-1 mt-0.5">
-                          <AlertTriangle size={11} /> Not {info.size} — edges will be cropped
+
+                    {/* Page opened when this banner is clicked */}
+                    <div className="px-2.5 pb-2.5 cursor-default">
+                      <div className="flex flex-col sm:flex-row gap-2">
+                        <div className="relative flex-1 min-w-0">
+                          <Link2 size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none" />
+                          <input
+                            type="text"
+                            value={link}
+                            onChange={(e) => onLinkChange(url, e.target.value)}
+                            placeholder="Paste a link, e.g. /shop or https://..."
+                            aria-label={`Link for ${info.label} slide ${idx + 1}`}
+                            aria-invalid={isInvalidLink}
+                            className={`w-full pl-9 pr-9! text-xs! ${isInvalidLink ? 'border-red-500' : ''}`}
+                          />
+                          {link && (
+                            <button
+                              type="button"
+                              onClick={() => onLinkChange(url, '')}
+                              className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 rounded text-slate-400 hover:text-slate-700 cursor-pointer"
+                              title="Remove link"
+                              aria-label={`Remove link from ${info.label} slide ${idx + 1}`}
+                            >
+                              <X size={13} />
+                            </button>
+                          )}
+                        </div>
+                        <select
+                          value={isListedPage ? link : ''}
+                          onChange={(e) => onLinkChange(url, e.target.value)}
+                          aria-label={`Choose a page for ${info.label} slide ${idx + 1}`}
+                          className="sm:w-44 text-xs! cursor-pointer"
+                        >
+                          <option value="">{link ? 'Custom link' : 'Choose a page...'}</option>
+                          {linkGroups.map((group) => (
+                            <optgroup key={group.label} label={group.label}>
+                              {group.options.map((option) => (
+                                <option key={option.value} value={option.value}>
+                                  {option.label}
+                                </option>
+                              ))}
+                            </optgroup>
+                          ))}
+                        </select>
+                      </div>
+                      {link.trim() && (
+                        <span className={`block text-[10px] mt-1.5 truncate ${isInvalidLink ? 'text-red-500 font-semibold' : 'text-slate-500'}`}>
+                          {target
+                            ? `Click opens ${target.href}${target.external ? ' in a new tab' : ''}`
+                            : 'This link is not valid. Use a page like /shop or a full https:// address.'}
                         </span>
                       )}
                     </div>
-                    <button
-                      type="button"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        remove(idx);
-                      }}
-                      className="p-2 bg-rose-50 text-rose-600 hover:bg-rose-100 rounded-lg transition cursor-pointer shrink-0"
-                      title="Remove banner"
-                    >
-                      <Trash2 size={14} />
-                    </button>
                   </div>
                 );
               })}

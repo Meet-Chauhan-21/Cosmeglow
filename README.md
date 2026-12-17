@@ -43,7 +43,7 @@ The platform links directly with premium SaaS APIs to handle emails, graphics, l
 | :--- | :--- | :--- |
 | **MongoDB Atlas** | Database | Cloud database storing configuration parameters, user profiles, orders, and product catalogs. |
 | **Brevo (Sendinblue)** | Communication | Handles SMTP mail queues, transactional verification, register triggers, and invoice receipts. |
-| **Cloudinary** | CDN & Media | Hosts high-resolution catalog images, promotional banners, and provides dynamic resizing/cropping. |
+| **Cloudflare R2** | CDN & Media | Hosts catalog images, promotional banners and videos. The API resizes images and converts them to WebP on upload. |
 | **Shiprocket** | Logistics | Fetches wallets credit balances, updates live shipping rates, schedules order pickups, and prints tracking tags. |
 
 ---
@@ -58,7 +58,7 @@ The platform links directly with premium SaaS APIs to handle emails, graphics, l
 
 ### 2. Administrator Dashboard
 - **Responsive Management Grid:** Left-side dark SaaS navigation bar with clean white active-state items, allowing quick navigation to orders, users, catalog details, settings, and stats.
-- **Live System API Metrics:** Tabbed dashboard monitoring transactional SMTP counts, Cloudinary CDN bytes, Shiprocket wallet funds, and MongoDB Atlas database usage.
+- **Live System API Metrics:** Tabbed dashboard monitoring transactional SMTP counts, Cloudflare R2 storage, Shiprocket wallet funds, and MongoDB Atlas database usage.
 - **Dynamic Content & Banner Editor:** Split-column preview cards allowing drag-and-drop uploads directly contextually over preview windows with overlay loaders.
 
 ---
@@ -119,7 +119,7 @@ All routes are prefixed by `/api` and require appropriate authorization headers 
 - `GET /dashboard` - Get revenue totals, users metrics, and sales breakdowns.
 - `GET /settings` - Fetch active tax rates, shipping policies, and colors.
 - `PUT /settings` - Update storefront tax rates and dynamic sliders.
-- `GET /api-metrics` - Read live MongoDB bytes, Brevo daily limits, and Cloudinary spaces.
+- `GET /api-metrics` - Read live MongoDB bytes, Brevo daily limits, and Cloudflare R2 storage.
 
 ---
 
@@ -141,9 +141,11 @@ Create a `.env` file in the `server` root directory:
 PORT=5000
 MONGODB_URI=mongodb+srv://...
 JWT_SECRET=your_jwt_secret
-CLOUDINARY_CLOUD_NAME=your_cloudinary_name
-CLOUDINARY_API_KEY=your_cloudinary_key
-CLOUDINARY_API_SECRET=your_cloudinary_secret
+R2_ACCOUNT_ID=your_cloudflare_account_id
+R2_ACCESS_KEY_ID=your_r2_access_key_id
+R2_SECRET_ACCESS_KEY=your_r2_secret_access_key
+R2_BUCKET_NAME=cosmeglow-media
+R2_PUBLIC_URL=https://images.cosmeglow.com
 BREVO_API_KEY=your_brevo_key
 SHIPROCKET_EMAIL=your_shiprocket_email
 SHIPROCKET_PASSWORD=your_shiprocket_password
