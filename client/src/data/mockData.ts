@@ -1,4 +1,4 @@
-import type { Product, Category, Testimonial, WhyChooseItem } from '../types';
+import type { Product, Category, WhyChooseItem } from '../types';
 
 export const CATEGORIES: Category[] = [
   {
@@ -200,44 +200,5 @@ export const WHY_CHOOSE_US: WhyChooseItem[] = [
     title: 'Express Climate-Neutral Delivery',
     description: 'Carefully packed in plastic-free recyclable materials, shipped carbon-neutrally straight to your door.',
     icon: 'Truck',
-  },
-];
-
-export const TESTIMONIALS: Testimonial[] = [
-  {
-    id: 'test-1',
-    name: 'Helena Rostova',
-    role: 'Aesthetician & Influencer',
-    review: 'The Peptide Serum is a revelation. I noticed a visible difference in my skin firmness and hydration in just 10 days. The minimal packaging and premium texture is a total dream.',
-    rating: 5,
-    image: 'https://images.unsplash.com/photo-1544005313-94ddf0286df2?q=80&w=200&auto=format&fit=crop',
-    isVerified: true,
-  },
-  {
-    id: 'test-2',
-    name: 'Marcus Sterling',
-    role: 'Verified Buyer',
-    review: 'My dry skin has finally met its match. The Barrier Renewal Cream is rich but doesn\'t feel heavy. It completely healed my redness. Highly recommend CosmeGlow.',
-    rating: 5,
-    image: 'https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?q=80&w=200&auto=format&fit=crop',
-    isVerified: true,
-  },
-  {
-    id: 'test-3',
-    name: 'Dr. Chloe Vance',
-    role: 'Dermatologist',
-    review: 'What impresses me about CosmeGlow is the focus on clean, high-concentration actives without unnecessary fragrances. I happily recommend their recovery oil and cleanser to my patients.',
-    rating: 5,
-    image: 'https://images.unsplash.com/photo-1559839734-2b71ea197ec2?q=80&w=200&auto=format&fit=crop',
-    isVerified: true,
-  },
-  {
-    id: 'test-4',
-    name: 'Sophia Laine',
-    role: 'Creative Director',
-    review: 'Everything from the botanical scent to the beautiful forest green bottle is stunning. A luxury experience that delivers real, glowing results.',
-    rating: 5,
-    image: 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?q=80&w=200&auto=format&fit=crop',
-    isVerified: true,
   },
 ];

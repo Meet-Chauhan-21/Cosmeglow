@@ -103,72 +103,77 @@ export const router = createBrowserRouter([
     ],
   },
   {
-    path: '/admin',
-    element: <Dashboard />,
-  },
-  {
-    path: '/admin/products',
-    element: <ProductsList />,
-  },
-  {
-    path: '/admin/products/:id',
-    element: <ProductView />,
-  },
-  {
-    path: '/admin/products/create',
-    element: <ProductForm />,
-  },
-  {
-    path: '/admin/products/:id/edit',
-    element: <ProductForm />,
-  },
-  {
-    path: '/admin/users',
-    element: <UsersList />,
-  },
-  {
-    path: '/admin/send-email',
-    element: <SendEmail />,
-  },
-  {
-    path: '/admin/users/:id',
-    element: <UserView />,
-  },
-  {
-    path: '/admin/orders',
-    element: <OrdersList />,
-  },
-  {
-    path: '/admin/orders/:id',
-    element: <OrderView />,
-  },
-  {
-    path: '/admin/reviews',
-    element: <ReviewsList />,
-  },
-  {
-    path: '/admin/settings',
-    element: <Settings />,
-  },
-  {
-    path: '/admin/api-metrics',
-    element: <ApiMetrics />,
-  },
-  {
-    path: '/admin/categories',
-    element: <CategoriesList />,
-  },
-  {
-    path: '/admin/categories/:id',
-    element: <CategoryDetail />,
-  },
-  {
-    path: '/admin/homepage-images',
-    element: <HomepageImages />,
-  },
-  {
-    path: '/admin/legal',
-    element: <LegalPages />,
+    errorElement: <RouteErrorBoundary />,
+    children: [
+      {
+        path: '/admin',
+        element: <Dashboard />,
+      },
+      {
+        path: '/admin/products',
+        element: <ProductsList />,
+      },
+      {
+        path: '/admin/products/:id',
+        element: <ProductView />,
+      },
+      {
+        path: '/admin/products/create',
+        element: <ProductForm />,
+      },
+      {
+        path: '/admin/products/:id/edit',
+        element: <ProductForm />,
+      },
+      {
+        path: '/admin/users',
+        element: <UsersList />,
+      },
+      {
+        path: '/admin/send-email',
+        element: <SendEmail />,
+      },
+      {
+        path: '/admin/users/:id',
+        element: <UserView />,
+      },
+      {
+        path: '/admin/orders',
+        element: <OrdersList />,
+      },
+      {
+        path: '/admin/orders/:id',
+        element: <OrderView />,
+      },
+      {
+        path: '/admin/reviews',
+        element: <ReviewsList />,
+      },
+      {
+        path: '/admin/settings',
+        element: <Settings />,
+      },
+      {
+        path: '/admin/api-metrics',
+        element: <ApiMetrics />,
+      },
+      {
+        path: '/admin/categories',
+        element: <CategoriesList />,
+      },
+      {
+        path: '/admin/categories/:id',
+        element: <CategoryDetail />,
+      },
+      {
+        path: '/admin/homepage-images',
+        element: <HomepageImages />,
+      },
+      {
+        path: '/admin/legal',
+        element: <LegalPages />,
+      },
+    ],
   },
   {
     path: '*',

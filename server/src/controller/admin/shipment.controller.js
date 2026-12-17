@@ -1,5 +1,6 @@
 const Order = require('../../models/order.model');
 const shiprocketService = require('../../services/shiprocket.service');
+const { applyDeliveryStatus, readTrackingStatus } = require('../../util/delivery.util');
 
 /**
  * Helper to split billing name into first and last name
@@ -449,31 +450,8 @@ const refreshStatus = async (req, res) => {
     }
 
     const response = await shiprocketService.trackShipment(order.awbCode);
-    
-    // The tracking API response contains key details about current status
-    // Typically `tracking_data` contains activities, or directly status codes.
-    // We can fetch tracking details from trackShipment.
-    const trackingInfo = response.tracking_data || {};
-    const trackStatus = trackingInfo.track_status || trackingInfo.shipment_status || order.deliveryStatus;
- 
-    if (trackStatus) {
-      order.deliveryStatus = String(trackStatus);
-      order.updatedShipmentAt = new Date();
-
-      // Standard tracking status mappings to set high-level order statuses
-      const lowerStatus = String(trackStatus).toLowerCase();
-      if (lowerStatus.includes('deliver')) {
-        order.status = 'Confirmed';
-        if (order.payment && order.payment.status !== 'Paid') {
-          order.payment.status = 'Paid';
-          order.payment.paidAt = new Date();
-        }
-      } else if (lowerStatus.includes('cancel')) {
-        order.status = 'Cancelled';
-      } else if (lowerStatus.includes('transit') || lowerStatus.includes('shipped') || lowerStatus.includes('out for delivery') || lowerStatus.includes('pickup')) {
-        order.status = 'Confirmed';
-      }
-    }
+    const trackStatus = readTrackingStatus(response.tracking_data) || order.deliveryStatus;
+    if (trackStatus) applyDeliveryStatus(order, trackStatus);
 
     const updatedOrder = await order.save();
 

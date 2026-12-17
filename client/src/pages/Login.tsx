@@ -14,6 +14,7 @@ import { OtpInput } from '../components/common/OtpInput';
 import { toast } from 'sonner';
 
 import { validateEmailAddress } from '../util/emailValidation';
+import RequiredMark from '../components/common/RequiredMark';
 
 // Validation Schema using Yup
 const loginSchema = Yup.object().shape({
@@ -394,7 +395,7 @@ export const Login: React.FC = () => {
                       <div className="space-y-1.5">
                         <label className="text-xs font-semibold text-dark/70 font-display flex items-center gap-1.5">
                           <Mail size={13} className="text-gray-400" />
-                          <span>Original Email Address</span>
+                          <span>Original Email Address <RequiredMark /></span>
                         </label>
                         <input
                           type="email"
@@ -473,7 +474,7 @@ export const Login: React.FC = () => {
                         <div className="space-y-1.5">
                           <label className="text-xs font-semibold text-dark/70 font-display flex items-center gap-1.5">
                             <Mail size={13} className="text-gray-400" />
-                            <span>Account Email Address</span>
+                            <span>Account Email Address <RequiredMark /></span>
                           </label>
                           <input
                             type="email"
@@ -554,7 +555,7 @@ export const Login: React.FC = () => {
                             </p>
                             <div>
                               <label className="text-xs font-semibold text-dark/70 font-display block mb-1">
-                                Mobile Phone Number
+                                Mobile Phone Number <RequiredMark />
                               </label>
                               <div className="flex items-center gap-2">
                                 <span className="bg-light-gray border border-border-gray/60 px-3.5 py-2.5 rounded-xl text-xs font-semibold text-dark/80 font-display select-none">
@@ -616,7 +617,7 @@ export const Login: React.FC = () => {
 
                             <div>
                               <label className="text-xs font-semibold text-dark/70 font-display block mb-1 text-center">
-                                Enter 6-Digit Verification Code
+                                Enter 6-Digit Verification Code <RequiredMark />
                               </label>
                               <OtpInput
                                 value={otpCode}
@@ -708,7 +709,7 @@ export const Login: React.FC = () => {
                         <div className="space-y-1.5">
                           <label className="text-xs font-semibold text-dark/70 font-display flex items-center gap-1.5">
                             <Mail size={13} className="text-gray-400" />
-                            <span>Email Address</span>
+                            <span>Email Address <RequiredMark /></span>
                           </label>
                           <input
                             type="email"
@@ -735,7 +736,7 @@ export const Login: React.FC = () => {
                           <div className="flex justify-between items-center">
                             <label className="text-xs font-semibold text-dark/70 font-display flex items-center gap-1.5">
                               <Lock size={13} className="text-gray-400" />
-                              <span>Password</span>
+                              <span>Password <RequiredMark /></span>
                             </label>
                             <button
                               type="button"

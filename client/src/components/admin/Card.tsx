@@ -1,13 +1,13 @@
 import React from 'react';
-import type { LucideIcon } from 'lucide-react';
 
 interface CardProps {
   children: React.ReactNode;
   title?: string;
   subtitle?: string;
   action?: React.ReactNode;
-  icon?: LucideIcon;
   className?: string;
+  /** Padding etc. of the content area */
+  bodyClassName?: string;
 }
 
 export const Card: React.FC<CardProps> = ({
@@ -15,30 +15,21 @@ export const Card: React.FC<CardProps> = ({
   title,
   subtitle,
   action,
-  icon: Icon,
   className = '',
-}) => {
-  return (
-    <div className={`bg-white rounded-2xl border border-slate-200/80 saas-shadow ${className}`}>
-      {(title || subtitle || action) && (
-        <div className="flex items-center justify-between px-6 py-4.5 border-b border-slate-100">
-          <div className="flex items-center gap-3">
-            {Icon && (
-              <div className="w-10 h-10 bg-slate-50 border border-slate-100 rounded-xl flex items-center justify-center text-slate-700">
-                <Icon size={18} />
-              </div>
-            )}
-            <div>
-              {title && <h3 className="text-base font-bold text-slate-900 leading-tight">{title}</h3>}
-              {subtitle && <p className="text-xs text-slate-500 mt-0.5">{subtitle}</p>}
-            </div>
-          </div>
-          {action && <div className="flex items-center">{action}</div>}
+  bodyClassName = 'p-4 sm:p-5',
+}) => (
+  <section className={`bg-white rounded-xl border border-slate-200 ${className}`}>
+    {(title || subtitle || action) && (
+      <div className="flex items-center justify-between gap-3 px-4 sm:px-5 py-3.5 border-b border-slate-100">
+        <div className="min-w-0">
+          {title && <h3 className="text-sm font-semibold text-slate-900">{title}</h3>}
+          {subtitle && <p className="text-xs text-slate-500 mt-0.5">{subtitle}</p>}
         </div>
-      )}
-      <div className="p-6">{children}</div>
-    </div>
-  );
-};
+        {action && <div className="flex items-center shrink-0">{action}</div>}
+      </div>
+    )}
+    <div className={bodyClassName}>{children}</div>
+  </section>
+);
 
 export default Card;

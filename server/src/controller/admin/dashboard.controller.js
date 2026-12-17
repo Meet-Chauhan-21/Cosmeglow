@@ -9,8 +9,23 @@ const { ownMediaUrls, cleanUpRemovedMedia } = require('../../util/mediaCleanup.u
 // @desc    Get dashboard stats
 // @route   GET /api/admin/dashboard
 // @access  Private/Admin
+const PAID = { 'payment.status': { $in: ['Paid', 'paid'] } };
+const LOW_STOCK_LIMIT = 10;
+const CHART_MONTHS = 6;
+const INDIA_OFFSET_MS = 5.5 * 60 * 60 * 1000;
+
+/** The last `count` months as 'YYYY-MM' in Indian time, oldest first. */
+const lastMonths = (count) => {
+  const now = new Date(Date.now() + INDIA_OFFSET_MS);
+  return Array.from({ length: count }, (_, i) =>
+    new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - count + 1 + i, 1)).toISOString().slice(0, 7)
+  );
+};
+
 const getDashboardStats = async (req, res) => {
   try {
+    const months = lastMonths(CHART_MONTHS);
+
     const [
       totalUsers,
       totalProducts,
@@ -23,22 +38,27 @@ const getDashboardStats = async (req, res) => {
       refundedOrders,
       revenueByMethodResult,
       recentOrders,
-      topProducts
+      topProducts,
+      pendingOrders,
+      monthlyResult,
+      lowStockCount,
+      lowStockProducts,
+      recentActivity
     ] = await Promise.all([
       User.countDocuments({ role: 'user' }),
       Product.countDocuments({ status: 'active' }),
       Order.countDocuments(),
       Order.aggregate([
-        { $match: { 'payment.status': { $in: ['Paid', 'paid'] } } },
+        { $match: PAID },
         { $group: { _id: null, total: { $sum: '$totals.total' } } }
       ]),
       Order.countDocuments({ 'payment.method': { $in: ['razorpay', 'card'] } }),
       Order.countDocuments({ 'payment.method': 'cod' }),
-      Order.countDocuments({ 'payment.status': { $in: ['Paid', 'paid'] } }),
+      Order.countDocuments(PAID),
       Order.countDocuments({ 'payment.status': 'Failed' }),
       Order.countDocuments({ 'payment.status': 'Refunded' }),
       Order.aggregate([
-        { $match: { 'payment.status': { $in: ['Paid', 'paid'] } } },
+        { $match: PAID },
         {
           $group: {
             _id: '$payment.method',
@@ -48,6 +68,7 @@ const getDashboardStats = async (req, res) => {
       ]),
       Order.find().populate('user', 'name').sort({ createdAt: -1 }).limit(5),
       Order.aggregate([
+        { $match: { status: { $ne: 'Cancelled' } } },
         { $unwind: '$items' },
         {
           $group: {
@@ -59,8 +80,41 @@ const getDashboardStats = async (req, res) => {
         },
         { $sort: { sales: -1 } },
         { $limit: 5 }
-      ])
+      ]),
+      Order.countDocuments({ status: 'Pending' }),
+      Order.aggregate([
+        { $match: { createdAt: { $gte: new Date(`${months[0]}-01T00:00:00+05:30`) } } },
+        {
+          $group: {
+            _id: { $dateToString: { format: '%Y-%m', date: '$createdAt', timezone: '+05:30' } },
+            orders: { $sum: 1 },
+            revenue: {
+              $sum: { $cond: [{ $in: ['$payment.status', ['Paid', 'paid']] }, '$totals.total', 0] }
+            }
+          }
+        }
+      ]),
+      Product.countDocuments({ status: 'active', stock: { $lte: LOW_STOCK_LIMIT } }),
+      Product.find({ status: 'active', stock: { $lte: LOW_STOCK_LIMIT } })
+        .select('name image stock')
+        .sort({ stock: 1 })
+        .limit(5)
+        .lean(),
+      Notification.find().select('title message link createdAt').sort({ createdAt: -1 }).limit(6).lean()
     ]);
+
+    const monthly = months.map((month) => {
+      const found = monthlyResult.find((m) => m._id === month);
+      return { month, revenue: found?.revenue || 0, orders: found?.orders || 0 };
+    });
+
+    // Orders keep only the product's name; add the current photo
+    const topProductDocs = await Product.find({
+      _id: { $in: topProducts.map((p) => p._id).filter((id) => mongoose.Types.ObjectId.isValid(id)) }
+    })
+      .select('image')
+      .lean();
+    const imageById = new Map(topProductDocs.map((p) => [String(p._id), p.image]));
 
     const revenue = totalRevenueResult.length > 0 ? totalRevenueResult[0].total : 0;
 
@@ -85,13 +139,18 @@ const getDashboardStats = async (req, res) => {
         paidOrders,
         failedPayments,
         refundedOrders,
+        pendingOrders,
+        lowStock: lowStockCount,
         revenueByMethod: {
           online: onlineRevenue,
           cod: codRevenue
         }
       },
+      monthly,
       recentOrders,
-      topProducts
+      topProducts: topProducts.map((p) => ({ ...p, image: imageById.get(String(p._id)) || '' })),
+      lowStockProducts,
+      recentActivity
     });
   } catch (error) {
     console.error('Get Dashboard Stats Error:', error);
@@ -302,7 +361,7 @@ const getApiMetrics = async (req, res) => {
           'api-key': process.env.BREVO_API_KEY
         };
 
-        const response = await fetch('https://api.brevo.com/v3/getAccount', { headers });
+        const response = await fetch('https://api.brevo.com/v3/account', { headers });
         if (response.ok) {
           const data = await response.json();
           
@@ -333,16 +392,17 @@ const getApiMetrics = async (req, res) => {
             console.error('Error fetching Brevo month report:', e);
           }
 
-          const isFreePlan = data.plan?.some(p => p.type === 'free') ?? true;
-          const remaining = data.emailCredits !== undefined ? data.emailCredits : Math.max(0, 300 - sentToday);
-          
-          // On Brevo Free tier, emailCredits is remaining out of 300 daily credits
-          const calculatedToday = data.emailCredits !== undefined ? Math.max(0, 300 - data.emailCredits) : sentToday;
+          const plan = data.plan?.find(p => p.creditsType === 'sendLimit') || data.plan?.[0];
+          const isFreePlan = !plan || plan.type === 'free';
+          // On the free plan the credits are what is left of today's 300 emails
+          const credits = Number(plan?.credits);
+          const remaining = Number.isFinite(credits) ? credits : Math.max(0, 300 - sentToday);
+          const calculatedToday = isFreePlan ? Math.max(sentToday, 300 - remaining) : sentToday;
 
           brevoMetrics = {
             status: 'Connected',
-            plan: isFreePlan ? 'Free Tier (300/day)' : 'Paid Plan',
-            dailyLimit: 300,
+            plan: isFreePlan ? 'Free (300 emails a day)' : 'Paid plan',
+            dailyLimit: isFreePlan ? 300 : null,
             emailsSentToday: calculatedToday,
             emailsSentThisMonth: Math.max(sentThisMonth, calculatedToday),
             remainingCredits: remaining,
@@ -367,6 +427,8 @@ const getApiMetrics = async (req, res) => {
       const calculatedToday = (ordersToday * 2) + usersToday;
       const calculatedMonth = (ordersMonth * 2) + usersMonth;
 
+      // Brevo did not answer: guess from the emails that orders and sign-ups cause
+      brevoMetrics.estimated = true;
       brevoMetrics.emailsSentToday = calculatedToday;
       brevoMetrics.emailsSentThisMonth = calculatedMonth;
       brevoMetrics.remainingCredits = Math.max(0, 300 - calculatedToday);
@@ -397,51 +459,37 @@ const getApiMetrics = async (req, res) => {
     }
 
     // 3. Shiprocket Metrics
-    let shiprocketMetrics = {
-      status: 'Disconnected',
+    const isDelivered = { deliveryStatus: /^delivered\b/i };
+    const isReturned = { deliveryStatus: /\brto\b/i };
+    const [processedShipments, activeShipments, deliveredCount, returnedCount] = await Promise.all([
+      Order.countDocuments({ shipmentCreated: true }),
+      Order.countDocuments({ shipmentCreated: true, status: { $ne: 'Cancelled' }, $nor: [isDelivered, isReturned] }),
+      Order.countDocuments({ shipmentCreated: true, ...isDelivered }),
+      Order.countDocuments({ shipmentCreated: true, ...isReturned })
+    ]);
+    const finishedCount = deliveredCount + returnedCount;
+
+    const shiprocketMetrics = {
+      status: 'Not configured',
       walletBalance: 0,
-      processedShipments: 0,
-      activeShipments: 0,
-      deliverySuccessRate: 100,
-      averageShippingCost: 0,
+      processedShipments,
+      activeShipments,
+      deliveredShipments: deliveredCount,
+      // null until the first parcel is delivered or returned
+      deliverySuccessRate: finishedCount > 0 ? Math.round((deliveredCount / finishedCount) * 1000) / 10 : null,
       apiConnected: false
     };
 
     if (process.env.SHIPROCKET_EMAIL && process.env.SHIPROCKET_PASSWORD) {
       try {
         const wallet = await shiprocketService.getWalletBalance();
-        const balance = parseFloat(wallet?.data?.balance_amount) || 0;
-        
-        const processedShipments = await Order.countDocuments({ 'shiprocketResponse': { $ne: null } });
-        const activeShipments = await Order.countDocuments({ 
-          'shiprocketResponse': { $ne: null },
-          'status': { $in: ['processing', 'shipped', 'out_for_delivery'] }
-        });
-
-        shiprocketMetrics = {
-          status: 'Connected',
-          walletBalance: balance,
-          processedShipments,
-          activeShipments,
-          deliverySuccessRate: 98.4,
-          averageShippingCost: 65.0,
-          apiConnected: true
-        };
+        shiprocketMetrics.walletBalance = parseFloat(wallet?.data?.balance_amount) || 0;
+        shiprocketMetrics.status = 'Connected';
+        shiprocketMetrics.apiConnected = true;
       } catch (err) {
-        console.error('Error fetching Shiprocket usage:', err);
+        console.error('Error fetching Shiprocket usage:', err.message);
+        shiprocketMetrics.status = 'Connection error';
       }
-    }
-
-    if (!shiprocketMetrics.apiConnected) {
-      const processedShipments = await Order.countDocuments({ 'shiprocketResponse': { $ne: null } });
-      const activeShipments = await Order.countDocuments({ 
-        'shiprocketResponse': { $ne: null },
-        'status': { $in: ['processing', 'shipped', 'out_for_delivery'] }
-      });
-      shiprocketMetrics.processedShipments = processedShipments;
-      shiprocketMetrics.activeShipments = activeShipments;
-      shiprocketMetrics.walletBalance = 150.0;
-      shiprocketMetrics.status = process.env.SHIPROCKET_EMAIL ? 'Configured' : 'Disconnected';
     }
 
     // 4. MongoDB Metrics
@@ -470,22 +518,17 @@ const getApiMetrics = async (req, res) => {
         const db = mongoose.connection.db;
         const stats = await db.stats();
         
-        const userCount = await User.countDocuments();
-        const productCount = await Product.countDocuments();
-        const orderCount = await Order.countDocuments();
-        const totalDocs = userCount + productCount + orderCount;
-
         const sizeInMb = parseFloat((stats.dataSize / (1024 * 1024)).toFixed(3));
 
         mongodbMetrics = {
           status: states[state],
           dbName: mongoose.connection.name || 'cosmeglow',
-          host: mongoose.connection.host || 'cluster0.m6kc5u4.mongodb.net',
+          host: mongoose.connection.host || '',
           collectionsCount: stats.collections || 0,
           totalSize: `${sizeInMb} MB`,
-          storageUsedMb: sizeInMb || 0.05,
+          storageUsedMb: sizeInMb,
           storageLimitMb: 512,
-          documentCount: totalDocs,
+          documentCount: stats.objects || 0,
           apiConnected: true
         };
       } else {
@@ -493,24 +536,7 @@ const getApiMetrics = async (req, res) => {
       }
     } catch (err) {
       console.error('Error fetching MongoDB stats:', err);
-      try {
-        const userCount = await User.countDocuments();
-        const productCount = await Product.countDocuments();
-        const orderCount = await Order.countDocuments();
-        mongodbMetrics = {
-          status: 'Connected',
-          dbName: mongoose.connection.name || 'cosmeglow',
-          host: mongoose.connection.host || 'cluster0.m6kc5u4.mongodb.net',
-          collectionsCount: 12,
-          totalSize: '2.40 MB',
-          storageUsedMb: 2.40,
-          storageLimitMb: 512,
-          documentCount: userCount + productCount + orderCount,
-          apiConnected: true
-        };
-      } catch (innerErr) {
-        mongodbMetrics.status = 'Disconnected';
-      }
+      mongodbMetrics.status = 'Connection error';
     }
 
     return res.status(200).json({

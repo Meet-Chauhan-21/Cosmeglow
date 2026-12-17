@@ -1,41 +1,43 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { useSearchParams } from 'react-router-dom';
-import { 
-  Mail, 
-  Send, 
-  Users, 
-  CheckCircle2, 
-  Sparkles, 
-  RotateCcw, 
-  Eye, 
-  Clock,
-  Search,
-  X,
-  UserCheck,
-  UserPlus,
-  CheckSquare,
-  Square,
+import {
+  AlignCenter,
+  AlignLeft,
+  AlignRight,
+  Bold,
+  Code,
+  Highlighter,
+  Indent,
+  Italic,
+  Link as LinkIcon,
   List,
   ListOrdered,
-  Indent,
   Outdent,
-  Link as LinkIcon,
-  Table as TableIcon,
   Palette,
-  Eraser,
-  Strikethrough,
-  Highlighter,
-  AlignLeft,
-  AlignCenter,
-  AlignRight,
-  Undo,
   Redo,
-  Code
+  RemoveFormatting,
+  Search,
+  Send,
+  Strikethrough,
+  Subscript,
+  Superscript,
+  Table as TableIcon,
+  Underline,
+  Undo,
+  X,
+  type LucideIcon
 } from 'lucide-react';
 import { toast } from 'sonner';
 import AdminLayout from '../../components/admin/AdminLayout';
 import Card from '../../components/admin/Card';
 import Button from '../../components/admin/Button';
+import ConfirmDialog from '../../components/admin/ConfirmDialog';
+import Field from '../../components/admin/Field';
+import IconButton from '../../components/admin/IconButton';
+import Modal from '../../components/admin/Modal';
+import SearchInput from '../../components/admin/SearchInput';
+import Select from '../../components/admin/Select';
+import UserAvatar from '../../components/common/UserAvatar';
 import { useAuth } from '../../context/AuthContext';
 import { API_BASE_URL } from '../../config';
 
@@ -53,7 +55,6 @@ interface SentRecord {
   recipient: string;
   subject: string;
   sentAt: string;
-  status: 'sent' | 'failed';
 }
 
 const COLOR_SWATCHES = [
@@ -97,35 +98,35 @@ const EMAIL_TEMPLATES = [
   }
 ];
 
-const getInitials = (name?: string, email?: string) => {
-  if (name && name.trim()) {
-    const parts = name.trim().split(/\s+/);
-    if (parts.length >= 2) {
-      return (parts[0][0] + parts[1][0]).toUpperCase();
-    }
-    return name.slice(0, 2).toUpperCase();
-  }
-  if (email && email.trim()) {
-    return email.slice(0, 2).toUpperCase();
-  }
-  return 'CG';
-};
+const TEXT_STYLES = [
+  { value: 'p', label: 'Normal' },
+  { value: 'h1', label: 'Heading 1' },
+  { value: 'h2', label: 'Heading 2' },
+  { value: 'h3', label: 'Heading 3' }
+];
 
-const getAvatarGradient = (str: string) => {
-  const gradients = [
-    'from-indigo-600 to-purple-600',
-    'from-emerald-600 to-teal-600',
-    'from-rose-600 to-pink-600',
-    'from-amber-600 to-orange-600',
-    'from-blue-600 to-cyan-600',
-    'from-violet-600 to-fuchsia-600'
-  ];
-  let hash = 0;
-  for (let i = 0; i < str.length; i++) {
-    hash = str.charCodeAt(i) + ((hash << 5) - hash);
-  }
-  return gradients[Math.abs(hash) % gradients.length];
-};
+const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+interface ToolbarButtonProps {
+  icon: LucideIcon;
+  label: string;
+  onClick: () => void;
+  active?: boolean;
+}
+
+/** Button of the text editor; does not take the focus away from the text. */
+const ToolbarButton: React.FC<ToolbarButtonProps> = ({ icon, label, onClick, active = false }) => (
+  <IconButton
+    icon={icon}
+    label={label}
+    aria-pressed={active}
+    onMouseDown={(e) => e.preventDefault()}
+    onClick={onClick}
+    className={active ? 'bg-slate-200 text-slate-900' : ''}
+  />
+);
+
+const ToolbarDivider = () => <span aria-hidden className="w-px h-5 bg-slate-200 mx-1" />;
 
 export const SendEmail: React.FC = () => {
   const [searchParams] = useSearchParams();
@@ -153,6 +154,7 @@ export const SendEmail: React.FC = () => {
   const [userSearchTerm, setUserSearchTerm] = useState('');
   const [isDropdownOpen, setIsDropdownOpen] = useState(false);
   const [usersList, setUsersList] = useState<UserOption[]>([]);
+  const [withoutEmail, setWithoutEmail] = useState(0);
   const [loadingUsers, setLoadingUsers] = useState(false);
 
   // Popover State for Color and Highlighter
@@ -165,6 +167,10 @@ export const SendEmail: React.FC = () => {
   const [modalSearchTerm, setModalSearchTerm] = useState('');
   const [tempSelectedIds, setTempSelectedIds] = useState<string[]>([]);
 
+  const [linkUrl, setLinkUrl] = useState('');
+  const [linkOpen, setLinkOpen] = useState(false);
+  const [confirmAllOpen, setConfirmAllOpen] = useState(false);
+
   // Refs
   const dropdownRef = useRef<HTMLDivElement>(null);
   const editorRef = useRef<HTMLDivElement>(null);
@@ -174,7 +180,6 @@ export const SendEmail: React.FC = () => {
 
   // History state
   const [sentHistory, setSentHistory] = useState<SentRecord[]>([]);
-  const [showPreviewMobile, setShowPreviewMobile] = useState(false);
 
   // Synchronize editor innerHTML when message changes externally (e.g. presets, reset)
   useEffect(() => {
@@ -217,15 +222,18 @@ export const SendEmail: React.FC = () => {
         });
         if (response.ok) {
           const data = await response.json();
-          const fetchedUsers: UserOption[] = data.users || [];
+          const everyone: (Omit<UserOption, 'email'> & { email?: string | null })[] = data.users || [];
+          // Customers who signed up with their phone number may have no email address
+          const fetchedUsers = everyone.filter((u): u is UserOption => Boolean(u.email?.trim()));
           setUsersList(fetchedUsers);
+          setWithoutEmail(everyone.length - fetchedUsers.length);
 
           // If URL params exist (?email=...), pre-select the user
           const urlEmail = searchParams.get('email');
           const urlName = searchParams.get('name');
           if (urlEmail) {
             const matched = fetchedUsers.find(
-              (u) => u.email?.toLowerCase() === urlEmail.toLowerCase()
+              (u) => u.email.toLowerCase() === urlEmail.toLowerCase()
             );
             if (matched) {
               setSelectedUsers([matched]);
@@ -251,20 +259,6 @@ export const SendEmail: React.FC = () => {
 
     fetchUsers();
   }, [accessToken, searchParams]);
-
-  // Calculate clean text statistics (Word Count & Character Count)
-  const getTextStats = (htmlStr: string) => {
-    const text = htmlStr
-      .replace(/<[^>]*>/g, ' ')
-      .replace(/&nbsp;/g, ' ')
-      .replace(/\s+/g, ' ')
-      .trim();
-    const words = text ? text.split(' ').filter(Boolean).length : 0;
-    const chars = text.length;
-    return { words, chars };
-  };
-
-  const { words: wordCount, chars: charCount } = getTextStats(message);
 
   // Save current selection range inside editor
   const saveSelection = () => {
@@ -299,7 +293,7 @@ export const SendEmail: React.FC = () => {
       restoreSelection();
       try {
         document.execCommand('styleWithCSS', false, 'true');
-      } catch (e) {
+      } catch {
         // ignore
       }
       document.execCommand(command, false, value);
@@ -339,7 +333,7 @@ export const SendEmail: React.FC = () => {
       restoreSelection();
       try {
         document.execCommand('styleWithCSS', false, 'true');
-      } catch (e) {
+      } catch {
         // ignore
       }
       document.execCommand('foreColor', false, color);
@@ -357,7 +351,7 @@ export const SendEmail: React.FC = () => {
       restoreSelection();
       try {
         document.execCommand('styleWithCSS', false, 'true');
-      } catch (e) {
+      } catch {
         // ignore
       }
       if (color === 'transparent') {
@@ -375,22 +369,23 @@ export const SendEmail: React.FC = () => {
     setShowHighlightPicker(false);
   };
 
-  const handleInsertLink = () => {
-    if (isHtmlMode) {
-      toast.info('Switch to visual editor mode to use formatting tools.');
+  const openLinkWindow = () => {
+    saveSelection();
+    setLinkUrl('');
+    setLinkOpen(true);
+  };
+
+  const insertLink = (event: React.FormEvent) => {
+    event.preventDefault();
+    const typed = linkUrl.trim();
+    const url = /^(https?:|mailto:|tel:)/i.test(typed) ? typed : `https://${typed}`;
+    if (!typed || !URL.canParse(url)) {
+      toast.error('This link is not valid.');
       return;
     }
-    saveSelection();
-    const url = window.prompt('Enter link destination URL (e.g. https://cosmeglow.com):', 'https://');
-    if (url && url.trim()) {
-      if (editorRef.current) {
-        editorRef.current.focus();
-        restoreSelection();
-        document.execCommand('createLink', false, url.trim());
-        saveSelection();
-        setMessage(editorRef.current.innerHTML);
-      }
-    }
+    setLinkOpen(false);
+    // The window gives the focus back first, then the text selection can be restored
+    setTimeout(() => executeCommand('createLink', url));
   };
 
   const handleInsertTable = () => {
@@ -445,7 +440,6 @@ export const SendEmail: React.FC = () => {
   const handleSelectFromDropdown = (user: UserOption) => {
     if (!selectedUsers.some((u) => u._id === user._id || u.email.toLowerCase() === user.email.toLowerCase())) {
       setSelectedUsers((prev) => [...prev, user]);
-      toast.success(`Added ${user.name || user.email}`);
     } else {
       toast.info('User is already selected.');
     }
@@ -453,10 +447,13 @@ export const SendEmail: React.FC = () => {
     setUserSearchTerm('');
   };
 
-  // Add custom email recipient if admin types an address
+  // Add an address that does not belong to a customer
   const handleAddCustomEmail = (customEmail: string) => {
     const clean = customEmail.trim();
-    if (!clean) return;
+    if (!EMAIL_PATTERN.test(clean)) {
+      toast.error('This email address is not valid.');
+      return;
+    }
 
     if (selectedUsers.some((u) => u.email.toLowerCase() === clean.toLowerCase())) {
       toast.info('This email is already in the recipient list.');
@@ -473,7 +470,6 @@ export const SendEmail: React.FC = () => {
     setSelectedUsers((prev) => [...prev, customUser]);
     setIsDropdownOpen(false);
     setUserSearchTerm('');
-    toast.success(`Added ${clean}`);
   };
 
   // Remove single recipient
@@ -488,7 +484,7 @@ export const SendEmail: React.FC = () => {
 
   // Modal handlers (Multi-select with checkboxes)
   const openSelectModal = () => {
-    setTempSelectedIds(selectedUsers.map((u) => u._id));
+    setTempSelectedIds(selectedUsers.map((u) => u._id).filter((id) => usersList.some((u) => u._id === id)));
     setModalSearchTerm('');
     setUserModalOpen(true);
   };
@@ -501,7 +497,7 @@ export const SendEmail: React.FC = () => {
 
   const modalFilteredUsers = usersList.filter(
     (u) =>
-      u.email?.toLowerCase().includes(modalSearchTerm.toLowerCase()) ||
+      u.email.toLowerCase().includes(modalSearchTerm.toLowerCase()) ||
       u.name?.toLowerCase().includes(modalSearchTerm.toLowerCase())
   );
 
@@ -523,16 +519,16 @@ export const SendEmail: React.FC = () => {
     const customUsers = selectedUsers.filter((u) => u._id.startsWith('custom-') || u._id.startsWith('url-'));
     setSelectedUsers([...chosenUsers, ...customUsers]);
     setUserModalOpen(false);
-    toast.success(`${chosenUsers.length} user(s) selected.`);
   };
 
-  const applyTemplate = (tpl: typeof EMAIL_TEMPLATES[0]) => {
+  const applyTemplate = (title: string) => {
+    const tpl = EMAIL_TEMPLATES.find((template) => template.title === title);
+    if (!tpl) return;
     setSubject(tpl.subject);
     setMessage(tpl.message);
     if (!isHtmlMode && editorRef.current) {
       editorRef.current.innerHTML = tpl.message;
     }
-    toast.success(`Template "${tpl.title}" applied.`);
   };
 
   const handleReset = () => {
@@ -552,11 +548,18 @@ export const SendEmail: React.FC = () => {
     setTargetType('individual');
   };
 
-  const handleSend = async (e: React.FormEvent) => {
+  const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
+    if (targetType === 'all' && subject.trim() && message.trim()) {
+      setConfirmAllOpen(true);
+    } else {
+      sendEmail();
+    }
+  };
 
+  const sendEmail = async () => {
     if (targetType === 'individual' && selectedUsers.length === 0) {
-      toast.error('Please select at least one recipient user.');
+      toast.error('Please choose at least one recipient.');
       return;
     }
 
@@ -567,11 +570,9 @@ export const SendEmail: React.FC = () => {
 
     const currentMessage = isHtmlMode ? message : (editorRef.current?.innerHTML || message);
     if (!currentMessage || !currentMessage.trim() || currentMessage === '<p><br></p>') {
-      toast.error('Please write an email message description.');
+      toast.error('Please write a message.');
       return;
     }
-
-    const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
     // Validate CC if entered
     let cleanedCc = '';
@@ -579,7 +580,7 @@ export const SendEmail: React.FC = () => {
       const ccParts = cc.split(/[,;\n\r]+/).map((p) => p.trim()).filter(Boolean);
       for (const part of ccParts) {
         const emailMatch = part.match(/<([^>]+)>/) ? part.match(/<([^>]+)>/)![1].trim() : part.replace(/^[<"']+|[>"']+$/g, '').trim();
-        if (!emailRegex.test(emailMatch)) {
+        if (!EMAIL_PATTERN.test(emailMatch)) {
           toast.error(`Invalid email in CC: "${part}". Please enter a valid email address (e.g. name@example.com).`);
           return;
         }
@@ -593,7 +594,7 @@ export const SendEmail: React.FC = () => {
       const bccParts = bcc.split(/[,;\n\r]+/).map((p) => p.trim()).filter(Boolean);
       for (const part of bccParts) {
         const emailMatch = part.match(/<([^>]+)>/) ? part.match(/<([^>]+)>/)![1].trim() : part.replace(/^[<"']+|[>"']+$/g, '').trim();
-        if (!emailRegex.test(emailMatch)) {
+        if (!EMAIL_PATTERN.test(emailMatch)) {
           toast.error(`Invalid email in BCC: "${part}". Please enter a valid email address (e.g. name@example.com).`);
           return;
         }
@@ -621,7 +622,7 @@ export const SendEmail: React.FC = () => {
 
       if (targetType === 'all') {
         payload.sendToAll = true;
-        recipientLogLabel = `Broadcast (All ${usersList.length} Users)`;
+        recipientLogLabel = `All customers (${customerCount})`;
       } else if (selectedUsers.length === 1) {
         payload.email = selectedUsers[0].email.trim();
         payload.recipientName = selectedUsers[0].name?.trim() || '';
@@ -631,7 +632,7 @@ export const SendEmail: React.FC = () => {
           email: u.email.trim(),
           name: u.name?.trim() || ''
         }));
-        recipientLogLabel = `${selectedUsers.length} Selected Users`;
+        recipientLogLabel = `${selectedUsers.length} customers`;
       }
 
       const res = await fetch(`${API_BASE_URL}/admin/send-email`, {
@@ -646,15 +647,14 @@ export const SendEmail: React.FC = () => {
       const data = await res.json();
 
       if (res.ok) {
-        toast.success(data.message || 'Email sent successfully!');
+        toast.success(data.message || 'Email sent');
         
         setSentHistory((prev) => [
           {
             id: Date.now().toString(),
             recipient: recipientLogLabel,
             subject: subject.trim(),
-            sentAt: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
-            status: 'sent'
+            sentAt: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
           },
           ...prev.slice(0, 9)
         ]);
@@ -673,1127 +673,558 @@ export const SendEmail: React.FC = () => {
       }
     } catch (err: any) {
       console.error('Send Email Error:', err);
-      toast.error('Error dispatching email. Please try again.');
+      toast.error('Failed to send email. Please try again.');
     } finally {
       setSending(false);
+      setConfirmAllOpen(false);
     }
   };
 
+  // The server leaves admins out of "all customers"
+  const customerCount = usersList.filter((u) => u.role !== 'admin').length;
+
   const filteredUsers = usersList.filter(
     (u) =>
-      u.email?.toLowerCase().includes(userSearchTerm.toLowerCase()) ||
+      u.email.toLowerCase().includes(userSearchTerm.toLowerCase()) ||
       u.name?.toLowerCase().includes(userSearchTerm.toLowerCase())
   );
 
-  const isEmailInputValid = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(userSearchTerm.trim());
+  const isEmailInputValid = EMAIL_PATTERN.test(userSearchTerm.trim());
+  const closeColorPickers = () => {
+    setShowColorPicker(false);
+    setShowHighlightPicker(false);
+  };
 
   return (
-    <AdminLayout title="Send Email">
-      <div className="space-y-6 max-w-7xl mx-auto pb-12">
-        {/* Top Header Card */}
-        <div className="bg-gradient-to-r from-slate-900 via-indigo-950 to-slate-900 rounded-3xl p-6 sm:p-8 text-white shadow-xl border border-indigo-900/40 relative overflow-hidden">
-          <div className="absolute top-0 right-0 -mr-16 -mt-16 w-64 h-64 bg-indigo-500/10 rounded-full blur-3xl pointer-events-none" />
-          <div className="relative z-10 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
-            <div>
-              <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-white/10 text-indigo-300 text-xs font-semibold uppercase tracking-wider backdrop-blur-sm mb-3">
-                <Mail size={13} />
-                User Communications
-              </div>
-              <h1 className="text-2xl sm:text-3xl font-black font-display tracking-tight text-white">
-                Email Dispatch Center
-              </h1>
-              <p className="text-slate-300 text-xs sm:text-sm mt-1.5 max-w-2xl leading-relaxed">
-                Compose and send branded CosmeGlow emails directly to selected users or broadcast to all registered customers with rich formatting and real-time preview.
-              </p>
-            </div>
-
-            <div className="flex items-center gap-2 self-stretch sm:self-auto">
-              <button
-                type="button"
-                onClick={() => setShowPreviewMobile(!showPreviewMobile)}
-                className="lg:hidden flex-1 sm:flex-initial flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-white/10 hover:bg-white/20 text-white text-xs font-semibold transition-colors cursor-pointer"
-              >
-                <Eye size={14} />
-                {showPreviewMobile ? 'Hide Preview' : 'Show Preview'}
-              </button>
-            </div>
-          </div>
-        </div>
-
-        {/* Quick Templates Bar */}
-        <div className="bg-white rounded-2xl p-4 border border-gray-100 shadow-3xs flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-          <div className="flex items-center gap-2 text-xs font-bold text-gray-700 font-sans uppercase tracking-wider">
-            <Sparkles size={14} className="text-amber-500 shrink-0" />
-            Quick Template Presets:
-          </div>
-          <div className="flex flex-wrap gap-2">
-            {EMAIL_TEMPLATES.map((tpl, idx) => (
-              <button
-                key={idx}
-                type="button"
-                onClick={() => applyTemplate(tpl)}
-                className="px-3 py-1.5 rounded-xl text-xs font-medium bg-slate-50 hover:bg-indigo-50 text-slate-700 hover:text-indigo-600 border border-slate-200/80 hover:border-indigo-200 transition-all cursor-pointer"
-              >
-                {tpl.title}
-              </button>
-            ))}
-          </div>
-        </div>
-
-        {/* Main 2-Column Grid */}
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-          {/* Left Column: Email Form (Col Span 7) */}
-          <div className="lg:col-span-7 space-y-6">
-            <Card title="Compose Message">
-              <form onSubmit={handleSend} className="space-y-6">
-                
-                {/* 1. Recipient Target Mode (Pill selector) */}
-                <div>
-                  <label className="block text-xs font-bold uppercase tracking-wider text-gray-600 mb-2">
-                    Select Audience
-                  </label>
-                  <div className="grid grid-cols-2 gap-2 p-1.5 bg-gray-100/90 rounded-2xl border border-gray-200/80">
+    <AdminLayout>
+      <div className="grid grid-cols-1 xl:grid-cols-5 gap-4 sm:gap-6 items-start">
+        <div className="xl:col-span-3 space-y-4 sm:space-y-6 min-w-0">
+          <Card
+            title="Message"
+            action={
+              <Select
+                value=""
+                onChange={applyTemplate}
+                placeholder="Use a template"
+                ariaLabel="Use a template"
+                options={EMAIL_TEMPLATES.map((tpl) => ({ value: tpl.title, label: tpl.title }))}
+                className="w-44"
+              />
+            }
+          >
+            <form onSubmit={handleSubmit} className="space-y-5">
+              <Field label="To" required>
+                <div className="inline-flex p-1 bg-slate-100 rounded-lg" role="group" aria-label="Recipients">
+                  {(
+                    [
+                      ['individual', 'Chosen customers'],
+                      ['all', `All customers (${customerCount})`],
+                    ] as const
+                  ).map(([type, label]) => (
                     <button
+                      key={type}
                       type="button"
-                      onClick={() => setTargetType('individual')}
-                      className={`flex items-center justify-center gap-2 py-2.5 px-3 rounded-xl text-xs font-bold transition-all cursor-pointer ${
-                        targetType === 'individual'
-                          ? 'bg-white text-indigo-700 shadow-sm border border-gray-100'
-                          : 'text-gray-600 hover:text-gray-900'
+                      aria-pressed={targetType === type}
+                      onClick={() => setTargetType(type)}
+                      className={`h-7 pointer-coarse:h-9 px-3 rounded-md text-sm font-medium transition-colors cursor-pointer ${
+                        targetType === type ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-600 hover:text-slate-900'
                       }`}
                     >
-                      <UserCheck size={14} />
-                      Specific User(s)
+                      {label}
                     </button>
-                    <button
-                      type="button"
-                      onClick={() => setTargetType('all')}
-                      className={`flex items-center justify-center gap-2 py-2.5 px-3 rounded-xl text-xs font-bold transition-all cursor-pointer ${
-                        targetType === 'all'
-                          ? 'bg-white text-indigo-700 shadow-sm border border-gray-100'
-                          : 'text-gray-600 hover:text-gray-900'
-                      }`}
-                    >
-                      <Users size={14} />
-                      All Users ({usersList.length})
-                    </button>
-                  </div>
+                  ))}
                 </div>
 
-                {/* 2. Recipient Selection Section */}
-                {targetType === 'all' ? (
-                  /* Broadcast Info Banner */
-                  <div className="p-4 rounded-2xl bg-indigo-50/70 border border-indigo-200/70 flex items-start gap-3.5">
-                    <div className="w-9 h-9 rounded-xl bg-indigo-600 text-white flex items-center justify-center shrink-0 shadow-sm">
-                      <Users size={18} />
-                    </div>
-                    <div className="space-y-1">
-                      <h4 className="text-xs font-bold text-indigo-950 uppercase tracking-wide">
-                        Broadcast To All Registered Customers
-                      </h4>
-                      <p className="text-xs text-indigo-800 leading-relaxed font-sans">
-                        This email will be dispatched to all <strong>{usersList.length} registered customer accounts</strong>.
-                      </p>
-                    </div>
-                  </div>
-                ) : (
-                  /* Specific Recipients UI */
-                  <div className="space-y-3">
-                    <div className="flex items-center justify-between">
-                      <label className="block text-xs font-bold uppercase tracking-wider text-gray-700">
-                        Recipient User(s) <span className="text-red-500">*</span>
-                      </label>
-                      {selectedUsers.length > 0 && (
-                        <button
-                          type="button"
-                          onClick={handleClearAllRecipients}
-                          className="text-xs text-rose-600 hover:text-rose-700 font-semibold cursor-pointer"
-                        >
-                          Clear All ({selectedUsers.length})
-                        </button>
-                      )}
-                    </div>
+                {targetType === 'individual' && (
+                  <div className="mt-3 space-y-2.5">
+                    <div className="relative flex max-sm:flex-col gap-2" ref={dropdownRef}>
+                      <div className="relative flex-1 min-w-0">
+                        <Search
+                          size={16}
+                          className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none"
+                        />
+                        <input
+                          type="text"
+                          aria-label="Search a customer or type an email address"
+                          placeholder="Name or email address"
+                          value={userSearchTerm}
+                          onChange={(e) => {
+                            setUserSearchTerm(e.target.value);
+                            setIsDropdownOpen(true);
+                          }}
+                          onFocus={() => setIsDropdownOpen(true)}
+                          onKeyDown={(e) => {
+                            if (e.key === 'Escape') setIsDropdownOpen(false);
+                            if (e.key !== 'Enter') return;
+                            // Enter picks a recipient instead of sending the email
+                            e.preventDefault();
+                            if (filteredUsers.length === 1) handleSelectFromDropdown(filteredUsers[0]);
+                            else if (isEmailInputValid) handleAddCustomEmail(userSearchTerm);
+                          }}
+                          className="w-full has-icon"
+                        />
+                      </div>
+                      <Button variant="secondary" onClick={openSelectModal}>
+                        Choose from list
+                      </Button>
 
-                    {/* Search & "Select Users" Button Row */}
-                    <div className="space-y-2 relative" ref={dropdownRef}>
-                      <div className="flex gap-2">
-                        {/* Search Input */}
-                        <div className="relative flex-1">
-                          <div className="absolute left-3.5 top-0 bottom-0 flex items-center justify-center pointer-events-none z-10">
-                            <Search size={16} className="text-gray-400 shrink-0" />
-                          </div>
-                          <input
-                            type="text"
-                            placeholder="Type customer name, email, or custom address..."
-                            value={userSearchTerm}
-                            onChange={(e) => {
-                              setUserSearchTerm(e.target.value);
-                              setIsDropdownOpen(true);
-                            }}
-                            onFocus={() => setIsDropdownOpen(true)}
-                            className="w-full pl-11 pr-4 py-3 bg-white border border-gray-200 rounded-2xl text-xs focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 font-sans shadow-2xs"
-                            style={{ paddingLeft: '2.75rem' }}
-                          />
-                          {userSearchTerm && (
+                      {isDropdownOpen && (
+                        <div className="absolute left-0 right-0 top-full mt-1.5 z-30 max-h-64 overflow-y-auto overscroll-contain p-1.5 bg-white border border-slate-200 rounded-xl shadow-lg">
+                          {loadingUsers && <p className="p-3 text-center text-sm text-slate-500">Loading customers...</p>}
+                          {filteredUsers.map((u) => {
+                            const isAlreadySelected = selectedUsers.some(
+                              (sel) => sel._id === u._id || sel.email.toLowerCase() === u.email.toLowerCase()
+                            );
+                            return (
+                              <button
+                                key={u._id}
+                                type="button"
+                                disabled={isAlreadySelected}
+                                onClick={() => handleSelectFromDropdown(u)}
+                                className="w-full p-2 rounded-lg flex items-center gap-3 text-left text-sm hover:bg-slate-50 cursor-pointer disabled:cursor-default"
+                              >
+                                <UserAvatar plain name={u.name || u.email} className="w-8 h-8 text-xs" />
+                                <span className="flex-1 min-w-0">
+                                  <span className="block text-slate-900 truncate">{u.name || 'Customer'}</span>
+                                  <span className="block text-xs text-slate-500 truncate">{u.email}</span>
+                                </span>
+                                {isAlreadySelected && <span className="text-xs text-slate-500 shrink-0">Added</span>}
+                              </button>
+                            );
+                          })}
+                          {!loadingUsers && filteredUsers.length === 0 && !isEmailInputValid && (
+                            <p className="p-3 text-center text-sm text-slate-500">
+                              No customer found. Type a full email address to add it.
+                            </p>
+                          )}
+                          {isEmailInputValid && !filteredUsers.some((u) => u.email.toLowerCase() === userSearchTerm.trim().toLowerCase()) && (
                             <button
                               type="button"
-                              onClick={() => {
-                                setUserSearchTerm('');
-                                setIsDropdownOpen(false);
-                              }}
-                              className="absolute right-3 top-1/2 -translate-y-1/2 text-gray-400 hover:text-gray-600 p-1 cursor-pointer"
+                              onClick={() => handleAddCustomEmail(userSearchTerm)}
+                              className="w-full p-2 rounded-lg text-left text-sm text-slate-900 hover:bg-slate-50 cursor-pointer break-all"
                             >
-                              <X size={13} />
+                              Add {userSearchTerm.trim()}
                             </button>
                           )}
                         </div>
-
-                        {/* "Select Users" Button */}
-                        <button
-                          type="button"
-                          onClick={openSelectModal}
-                          className="px-4 py-3 rounded-2xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold transition-all cursor-pointer flex items-center gap-1.5 shrink-0 whitespace-nowrap shadow-sm shadow-indigo-600/20"
-                          title="Open selection popup with checkboxes"
-                        >
-                          <Users size={14} />
-                          <span>Select Users ({usersList.length})</span>
-                        </button>
-                      </div>
-
-                      {/* Dropdown Autocomplete for quick typing */}
-                      {isDropdownOpen && (
-                        <div className="absolute left-0 right-0 top-full mt-1.5 bg-white border border-gray-200 rounded-2xl shadow-2xl z-50 overflow-hidden divide-y divide-gray-100 max-h-60 overflow-y-auto custom-scrollbar p-1">
-                          {userSearchTerm.trim() && (
-                            <div
-                              onClick={() => handleAddCustomEmail(userSearchTerm)}
-                              className="p-3 bg-indigo-50/70 hover:bg-indigo-100/70 rounded-xl transition-colors cursor-pointer flex items-center justify-between text-xs"
-                            >
-                              <div className="flex items-center gap-2 text-indigo-700">
-                                <UserPlus size={15} />
-                                <span>
-                                  Add custom recipient: <strong className="font-semibold">{userSearchTerm.trim()}</strong>
-                                </span>
-                              </div>
-                              <span className="text-[11px] font-bold text-indigo-600 bg-white px-2 py-0.5 rounded-md border border-indigo-200">
-                                + Add
-                              </span>
-                            </div>
-                          )}
-
-                          {loadingUsers ? (
-                            <div className="p-4 text-center text-xs text-gray-400">Loading customers...</div>
-                          ) : filteredUsers.length === 0 ? (
-                            <div className="p-4 text-center text-xs text-gray-500 space-y-1">
-                              <p className="font-semibold">No registered users matched "{userSearchTerm}".</p>
-                              {isEmailInputValid && (
-                                <button
-                                  type="button"
-                                  onClick={() => handleAddCustomEmail(userSearchTerm)}
-                                  className="text-indigo-600 hover:underline font-bold text-xs mt-1 block mx-auto cursor-pointer"
-                                >
-                                  Add "{userSearchTerm}" as recipient &rarr;
-                                </button>
-                              )}
-                            </div>
-                          ) : (
-                            filteredUsers.map((u) => {
-                              const isAlreadySelected = selectedUsers.some(
-                                (sel) => sel._id === u._id || sel.email.toLowerCase() === u.email.toLowerCase()
-                              );
-                              return (
-                                <div
-                                  key={u._id}
-                                  onClick={() => handleSelectFromDropdown(u)}
-                                  className={`p-2.5 rounded-xl transition-colors cursor-pointer flex items-center justify-between gap-3 text-xs ${
-                                    isAlreadySelected ? 'bg-indigo-50/40 text-indigo-900' : 'hover:bg-gray-50 text-gray-800'
-                                  }`}
-                                >
-                                  <div className="flex items-center gap-3 min-w-0">
-                                    <div className={`w-8 h-8 rounded-xl bg-gradient-to-tr ${getAvatarGradient(u.name || u.email)} text-white font-bold flex items-center justify-center text-xs shrink-0`}>
-                                      {getInitials(u.name, u.email)}
-                                    </div>
-                                    <div className="min-w-0">
-                                      <p className="font-bold text-gray-900 truncate">
-                                        {u.name || 'Customer'}
-                                      </p>
-                                      <p className="text-[11px] text-gray-400 font-sans truncate">
-                                        {u.email}
-                                      </p>
-                                    </div>
-                                  </div>
-
-                                  <div className="flex items-center gap-2 shrink-0">
-                                    {isAlreadySelected ? (
-                                      <span className="text-[10px] font-bold text-emerald-600 bg-emerald-50 px-2 py-0.5 rounded-md border border-emerald-200">
-                                        ✓ Selected
-                                      </span>
-                                    ) : (
-                                      <span className="text-[11px] font-semibold text-indigo-600">
-                                        + Add
-                                      </span>
-                                    )}
-                                  </div>
-                                </div>
-                              );
-                            })
-                          )}
-                        </div>
                       )}
                     </div>
 
-                    {/* Selected Users Chips Container */}
                     {selectedUsers.length > 0 && (
-                      <div className="p-3.5 bg-slate-50/80 rounded-2xl border border-slate-200/80 space-y-2.5">
-                        <div className="flex items-center justify-between text-xs text-gray-600">
-                          <span className="font-bold uppercase tracking-wider text-[11px] text-gray-500">
-                            Selected Recipients ({selectedUsers.length})
-                          </span>
-                        </div>
-
-                        <div className="flex flex-wrap gap-2 max-h-48 overflow-y-auto custom-scrollbar p-0.5">
-                          {selectedUsers.map((u) => (
-                            <div
-                              key={u._id}
-                              className="inline-flex items-center gap-2 pl-1.5 pr-2.5 py-1 rounded-xl bg-white border border-indigo-150 shadow-3xs text-xs group"
+                      <div className="flex flex-wrap items-center gap-1.5 max-h-40 overflow-y-auto">
+                        {selectedUsers.map((u) => (
+                          <span
+                            key={u._id}
+                            title={u.email}
+                            className="inline-flex items-center gap-1 max-w-full pl-2.5 pr-1 py-0.5 rounded-md bg-slate-100 text-sm text-slate-700"
+                          >
+                            <span className="truncate">{u.name || u.email}</span>
+                            <button
+                              type="button"
+                              onClick={() => handleRemoveUser(u._id)}
+                              aria-label={`Remove ${u.name || u.email}`}
+                              className="p-1 rounded text-slate-500 hover:text-slate-900 cursor-pointer shrink-0"
                             >
-                              <div className={`w-6 h-6 rounded-lg bg-gradient-to-tr ${getAvatarGradient(u.name || u.email)} text-white font-bold flex items-center justify-center text-[10px] shrink-0`}>
-                                {getInitials(u.name, u.email)}
-                              </div>
-                              <div className="flex flex-col min-w-0 max-w-[170px]">
-                                <span className="font-bold text-gray-800 truncate leading-tight">
-                                  {u.name || 'User'}
-                                </span>
-                                <span className="text-[10px] text-gray-400 font-sans truncate leading-none">
-                                  {u.email}
-                                </span>
-                              </div>
-                              <button
-                                type="button"
-                                onClick={() => handleRemoveUser(u._id)}
-                                className="w-4 h-4 rounded-full hover:bg-rose-50 text-gray-400 hover:text-rose-600 flex items-center justify-center transition-colors cursor-pointer ml-1"
-                                title="Remove recipient"
-                              >
-                                <X size={11} />
-                              </button>
-                            </div>
-                          ))}
-                        </div>
+                              <X size={14} />
+                            </button>
+                          </span>
+                        ))}
+                        {selectedUsers.length > 1 && (
+                          <Button variant="ghost" size="sm" onClick={handleClearAllRecipients}>
+                            Remove all
+                          </Button>
+                        )}
                       </div>
                     )}
                   </div>
                 )}
+              </Field>
 
-                {/* 3. CC and BCC Options */}
-                <div className="space-y-2">
-                  <div className="flex items-center gap-3 text-xs">
-                    <span className="text-[11px] font-bold uppercase tracking-wider text-gray-500">
-                      Additional:
-                    </span>
-                    {!showCc && (
-                      <button
-                        type="button"
-                        onClick={() => setShowCc(true)}
-                        className="text-[11px] font-bold text-indigo-600 hover:text-indigo-800 bg-indigo-50/80 hover:bg-indigo-100/80 px-2.5 py-1 rounded-lg transition-colors cursor-pointer"
-                      >
-                        + Add CC
-                      </button>
-                    )}
-                    {!showBcc && (
-                      <button
-                        type="button"
-                        onClick={() => setShowBcc(true)}
-                        className="text-[11px] font-bold text-indigo-600 hover:text-indigo-800 bg-indigo-50/80 hover:bg-indigo-100/80 px-2.5 py-1 rounded-lg transition-colors cursor-pointer"
-                      >
-                        + Add BCC
-                      </button>
-                    )}
-                  </div>
-
-                  {showCc && (
-                    <div className="flex items-center gap-2">
-                      <div className="relative flex-1">
-                        <span className="absolute left-3 top-1/2 -translate-y-1/2 text-[11px] font-bold text-gray-400">
-                          CC:
-                        </span>
+              {(
+                [
+                  { label: 'CC', shown: showCc, setShown: setShowCc, value: cc, setValue: setCc },
+                  { label: 'BCC', shown: showBcc, setShown: setShowBcc, value: bcc, setValue: setBcc },
+                ]
+              ).map(
+                ({ label, shown, setShown, value, setValue }) =>
+                  shown && (
+                    <Field key={label} label={label} htmlFor={label} hint="Separate several addresses with commas.">
+                      <div className="flex items-center gap-1">
                         <input
+                          id={label}
                           type="text"
-                          value={cc}
-                          onChange={(e) => setCc(e.target.value)}
-                          placeholder="Enter CC email address(es) comma-separated..."
-                          className="w-full pl-11 pr-4 py-2.5 bg-white border border-gray-200 rounded-xl text-xs focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 font-sans shadow-2xs"
-                          style={{ paddingLeft: '2.75rem' }}
+                          value={value}
+                          onChange={(e) => setValue(e.target.value)}
+                          className="flex-1 min-w-0"
+                        />
+                        <IconButton
+                          icon={X}
+                          label={`Remove ${label}`}
+                          onClick={() => {
+                            setShown(false);
+                            setValue('');
+                          }}
                         />
                       </div>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setShowCc(false);
-                          setCc('');
-                        }}
-                        className="p-2 text-gray-400 hover:text-rose-600 hover:bg-rose-50 rounded-lg transition-colors cursor-pointer"
-                        title="Remove CC field"
-                      >
-                        <X size={14} />
-                      </button>
-                    </div>
+                    </Field>
+                  )
+              )}
+              {(!showCc || !showBcc) && (
+                <div className="flex gap-1 -mt-2 -ml-3">
+                  {!showCc && (
+                    <Button variant="ghost" size="sm" onClick={() => setShowCc(true)}>
+                      Add CC
+                    </Button>
                   )}
+                  {!showBcc && (
+                    <Button variant="ghost" size="sm" onClick={() => setShowBcc(true)}>
+                      Add BCC
+                    </Button>
+                  )}
+                </div>
+              )}
 
-                  {showBcc && (
-                    <div className="flex items-center gap-2">
-                      <div className="relative flex-1">
-                        <span className="absolute left-3 top-1/2 -translate-y-1/2 text-[11px] font-bold text-gray-400">
-                          BCC:
-                        </span>
-                        <input
-                          type="text"
-                          value={bcc}
-                          onChange={(e) => setBcc(e.target.value)}
-                          placeholder="Enter BCC email address(es) comma-separated..."
-                          className="w-full pl-11 pr-4 py-2.5 bg-white border border-gray-200 rounded-xl text-xs focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 font-sans shadow-2xs"
-                          style={{ paddingLeft: '2.75rem' }}
+              <Field label="Subject" required htmlFor="subject">
+                <input
+                  id="subject"
+                  type="text"
+                  value={subject}
+                  onChange={(e) => setSubject(e.target.value)}
+                  className="w-full"
+                />
+              </Field>
+
+              <Field label="Text" required>
+                <div className="border border-slate-200 rounded-lg focus-within:border-slate-400">
+                  <div className="flex flex-wrap items-center gap-0.5 p-1.5 border-b border-slate-200">
+                    {!isHtmlMode && (
+                      <>
+                        <div onMouseDown={saveSelection}>
+                          <Select
+                            value=""
+                            onChange={handleFormatBlock}
+                            placeholder="Style"
+                            ariaLabel="Text style"
+                            className="w-24"
+                            hClass="h-8 pointer-coarse:h-10"
+                            options={TEXT_STYLES}
+                          />
+                        </div>
+                        <ToolbarDivider />
+                        <ToolbarButton icon={Bold} label="Bold" onClick={() => executeCommand('bold')} />
+                        <ToolbarButton icon={Italic} label="Italic" onClick={() => executeCommand('italic')} />
+                        <ToolbarButton icon={Underline} label="Underline" onClick={() => executeCommand('underline')} />
+                        <ToolbarButton
+                          icon={Strikethrough}
+                          label="Strikethrough"
+                          onClick={() => executeCommand('strikeThrough')}
                         />
-                      </div>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setShowBcc(false);
-                          setBcc('');
-                        }}
-                        className="p-2 text-gray-400 hover:text-rose-600 hover:bg-rose-50 rounded-lg transition-colors cursor-pointer"
-                        title="Remove BCC field"
-                      >
-                        <X size={14} />
-                      </button>
-                    </div>
-                  )}
-                </div>
+                        <ToolbarButton icon={Subscript} label="Subscript" onClick={() => executeCommand('subscript')} />
+                        <ToolbarButton icon={Superscript} label="Superscript" onClick={() => executeCommand('superscript')} />
 
-                {/* 4. Subject Line */}
-                <div>
-                  <label className="block text-xs font-bold uppercase tracking-wider text-gray-600 mb-1.5">
-                    Email Subject <span className="text-red-500">*</span>
-                  </label>
-                  <input
-                    type="text"
-                    required
-                    value={subject}
-                    onChange={(e) => setSubject(e.target.value)}
-                    placeholder="Enter a descriptive email subject..."
-                    className="w-full px-4 py-3 bg-white border border-gray-200 rounded-2xl text-xs focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 font-semibold shadow-2xs"
-                  />
-                </div>
-
-                {/* 5. Rich Text Editor with Image 2 Toolbar */}
-                <div>
-                  <div className="flex items-center justify-between mb-1.5">
-                    <label className="block text-xs font-bold uppercase tracking-wider text-gray-600">
-                      Content <span className="text-red-500">*</span>
-                    </label>
-                    <span className="text-[11px] text-gray-400 font-sans">
-                      Rich text editor with HTML mode support
-                    </span>
-                  </div>
-
-                  {/* Editor Container with 2-Row Toolbar */}
-                  <div className="border border-gray-200 rounded-2xl bg-white shadow-2xs overflow-visible focus-within:ring-2 focus-within:ring-indigo-500/20 focus-within:border-indigo-500 transition-all">
-                    {/* Toolbar Header (2 Rows) */}
-                    <div className="bg-slate-50/80 border-b border-gray-200/80 p-2.5 space-y-2 rounded-t-2xl">
-                      {/* Row 1 */}
-                      <div className="flex flex-wrap items-center gap-1.5">
-                        {/* T: Normal Paragraph */}
-                        <button
-                          type="button"
-                          onMouseDown={(e) => e.preventDefault()}
-                          onClick={() => handleFormatBlock('p')}
-                          className="h-7 w-7 rounded-lg border border-gray-200 bg-white hover:bg-gray-100 text-gray-700 text-xs font-bold flex items-center justify-center transition-colors cursor-pointer shadow-3xs"
-                          title="Normal Text / Paragraph"
-                        >
-                          T
-                        </button>
-
-                        {/* H1 */}
-                        <button
-                          type="button"
-                          onMouseDown={(e) => e.preventDefault()}
-                          onClick={() => handleFormatBlock('h1')}
-                          className="h-7 px-2 rounded-lg border border-gray-200 bg-white hover:bg-gray-100 text-gray-700 text-xs font-bold flex items-center justify-center transition-colors cursor-pointer shadow-3xs"
-                          title="Heading 1"
-                        >
-                          H<span className="text-[10px] leading-none">1</span>
-                        </button>
-
-                        {/* H2 */}
-                        <button
-                          type="button"
-                          onMouseDown={(e) => e.preventDefault()}
-                          onClick={() => handleFormatBlock('h2')}
-                          className="h-7 px-2 rounded-lg border border-gray-200 bg-white hover:bg-gray-100 text-gray-700 text-xs font-bold flex items-center justify-center transition-colors cursor-pointer shadow-3xs"
-                          title="Heading 2"
-                        >
-                          H<span className="text-[10px] leading-none">2</span>
-                        </button>
-
-                        {/* H3 */}
-                        <button
-                          type="button"
-                          onMouseDown={(e) => e.preventDefault()}
-                          onClick={() => handleFormatBlock('h3')}
-                          className="h-7 px-2 rounded-lg border border-gray-200 bg-white hover:bg-gray-100 text-gray-700 text-xs font-bold flex items-center justify-center transition-colors cursor-pointer shadow-3xs"
-                          title="Heading 3"
-                        >
-                          H<span className="text-[10px] leading-none">3</span>
-                        </button>
-
-                        {/* B: Bold */}
-                        <button
-                          type="button"
-                          onMouseDown={(e) => e.preventDefault()}
-                          onClick={() => executeCommand('bold')}
-                          className="h-7 w-7 rounded-lg border border-gray-200 bg-white hover:bg-gray-100 text-gray-800 text-xs font-black flex items-center justify-center transition-colors cursor-pointer shadow-3xs"
-                          title="Bold (Ctrl+B)"
-                        >
-                          B
-                        </button>
-
-                        {/* I: Italic */}
-                        <button
-                          type="button"
-                          onMouseDown={(e) => e.preventDefault()}
-                          onClick={() => executeCommand('italic')}
-                          className="h-7 w-7 rounded-lg border border-gray-200 bg-white hover:bg-gray-100 text-gray-800 text-xs italic font-serif flex items-center justify-center transition-colors cursor-pointer shadow-3xs"
-                          title="Italic (Ctrl+I)"
-                        >
-                          I
-                        </button>
-
-                        {/* U: Underline */}
-                        <button
-                          type="button"
-                          onMouseDown={(e) => e.preventDefault()}
-                          onClick={() => executeCommand('underline')}
-                          className="h-7 w-7 rounded-lg border border-gray-200 bg-white hover:bg-gray-100 text-gray-800 text-xs underline font-semibold flex items-center justify-center transition-colors cursor-pointer shadow-3xs"
-                          title="Underline (Ctrl+U)"
-                        >
-                          U
-                        </button>
-
-                        {/* x2: Subscript */}
-                        <button
-                          type="button"
-                          onMouseDown={(e) => e.preventDefault()}
-                          onClick={() => executeCommand('subscript')}
-                          className="h-7 px-2 rounded-lg border border-gray-200 bg-white hover:bg-gray-100 text-gray-700 text-xs font-medium flex items-center justify-center transition-colors cursor-pointer shadow-3xs"
-                          title="Subscript"
-                        >
-                          x<span className="text-[10px] align-sub">2</span>
-                        </button>
-
-                        {/* x^2: Superscript */}
-                        <button
-                          type="button"
-                          onMouseDown={(e) => e.preventDefault()}
-                          onClick={() => executeCommand('superscript')}
-                          className="h-7 px-2 rounded-lg border border-gray-200 bg-white hover:bg-gray-100 text-gray-700 text-xs font-medium flex items-center justify-center transition-colors cursor-pointer shadow-3xs"
-                          title="Superscript"
-                        >
-                          x<span className="text-[10px] align-super">2</span>
-                        </button>
-
-                        {/* Bullet List */}
-                        <button
-                          type="button"
-                          onMouseDown={(e) => e.preventDefault()}
-                          onClick={() => executeCommand('insertUnorderedList')}
-                          className="h-7 w-7 rounded-lg border border-gray-200 bg-white hover:bg-gray-100 text-gray-700 flex items-center justify-center transition-colors cursor-pointer shadow-3xs"
-                          title="Bullet List"
-                        >
-                          <List size={14} />
-                        </button>
-
-                        {/* Numbered List */}
-                        <button
-                          type="button"
-                          onMouseDown={(e) => e.preventDefault()}
-                          onClick={() => executeCommand('insertOrderedList')}
-                          className="h-7 w-7 rounded-lg border border-gray-200 bg-white hover:bg-gray-100 text-gray-700 flex items-center justify-center transition-colors cursor-pointer shadow-3xs"
-                          title="Numbered List"
-                        >
-                          <ListOrdered size={14} />
-                        </button>
-
-                        {/* Indent Right */}
-                        <button
-                          type="button"
-                          onMouseDown={(e) => e.preventDefault()}
-                          onClick={() => executeCommand('indent')}
-                          className="h-7 w-7 rounded-lg border border-gray-200 bg-white hover:bg-gray-100 text-gray-700 flex items-center justify-center transition-colors cursor-pointer shadow-3xs"
-                          title="Indent Right"
-                        >
-                          <Indent size={14} />
-                        </button>
-
-                        {/* Indent Left */}
-                        <button
-                          type="button"
-                          onMouseDown={(e) => e.preventDefault()}
-                          onClick={() => executeCommand('outdent')}
-                          className="h-7 w-7 rounded-lg border border-gray-200 bg-white hover:bg-gray-100 text-gray-700 flex items-center justify-center transition-colors cursor-pointer shadow-3xs"
-                          title="Indent Left"
-                        >
-                          <Outdent size={14} />
-                        </button>
-
-                        {/* Link */}
-                        <button
-                          type="button"
-                          onMouseDown={(e) => e.preventDefault()}
-                          onClick={handleInsertLink}
-                          className="h-7 w-7 rounded-lg border border-gray-200 bg-white hover:bg-gray-100 text-gray-700 flex items-center justify-center transition-colors cursor-pointer shadow-3xs"
-                          title="Insert Link"
-                        >
-                          <LinkIcon size={14} />
-                        </button>
-
-                        {/* Table */}
-                        <button
-                          type="button"
-                          onMouseDown={(e) => e.preventDefault()}
-                          onClick={handleInsertTable}
-                          className="h-7 w-7 rounded-lg border border-gray-200 bg-white hover:bg-gray-100 text-gray-700 flex items-center justify-center transition-colors cursor-pointer shadow-3xs"
-                          title="Insert Table"
-                        >
-                          <TableIcon size={14} />
-                        </button>
-                      </div>
-
-                      {/* Row 2 */}
-                      <div className="flex flex-wrap items-center justify-between gap-2">
-                        <div className="flex flex-wrap items-center gap-1.5 relative">
-                          {/* Palette / Text Color Dropdown */}
-                          <div className="relative" ref={colorPickerRef}>
-                            <button
-                              type="button"
-                              onMouseDown={(e) => {
-                                e.preventDefault();
-                                saveSelection();
-                              }}
-                              onClick={() => {
-                                setShowColorPicker((prev) => !prev);
-                                setShowHighlightPicker(false);
-                              }}
-                              className={`h-7 w-7 rounded-lg border flex items-center justify-center transition-colors cursor-pointer shadow-3xs ${
-                                showColorPicker
-                                  ? 'bg-indigo-50 border-indigo-300 text-indigo-600'
-                                  : 'border-gray-200 bg-white hover:bg-gray-100 text-gray-700'
-                              }`}
-                              title="Text Color"
-                            >
-                              <Palette size={14} />
-                            </button>
-
-                            {/* Color Swatches Popover */}
-                            {showColorPicker && (
-                              <div className="absolute left-0 top-full mt-2 p-3 bg-white border border-gray-200 rounded-2xl shadow-2xl z-50 w-52 space-y-2.5 animate-in fade-in zoom-in-95 duration-150">
-                                <div className="text-[10px] font-bold uppercase tracking-wider text-gray-400">
-                                  Select Text Color
-                                </div>
-                                <div className="grid grid-cols-5 gap-2">
-                                  {COLOR_SWATCHES.map((swatch) => (
-                                    <button
-                                      key={swatch.color}
-                                      type="button"
-                                      onMouseDown={(e) => {
-                                        e.preventDefault();
-                                        applyColor(swatch.color);
-                                      }}
-                                      title={swatch.name}
-                                      className="w-7 h-7 rounded-lg border border-black/10 hover:scale-110 active:scale-95 transition-all shadow-3xs cursor-pointer"
-                                      style={{ backgroundColor: swatch.color }}
-                                    />
-                                  ))}
-                                </div>
-                                <div className="flex items-center gap-2 pt-2 border-t border-gray-100">
-                                  <input
-                                    type="color"
-                                    value={customTextColor}
-                                    onMouseDown={(e) => e.stopPropagation()}
-                                    onChange={(e) => {
-                                      setCustomTextColor(e.target.value);
-                                      applyColor(e.target.value);
-                                    }}
-                                    className="w-7 h-7 rounded-lg cursor-pointer border border-gray-200 p-0.5 bg-white"
+                        <div className="relative" ref={colorPickerRef}>
+                          <ToolbarButton
+                            icon={Palette}
+                            label="Text colour"
+                            active={showColorPicker}
+                            onClick={() => {
+                              saveSelection();
+                              setShowHighlightPicker(false);
+                              setShowColorPicker((prev) => !prev);
+                            }}
+                          />
+                          {showColorPicker && (
+                            <div className="absolute left-0 top-full mt-1.5 z-30 w-48 p-3 bg-white border border-slate-200 rounded-xl shadow-lg">
+                              <div className="grid grid-cols-5 gap-2">
+                                {COLOR_SWATCHES.map((swatch) => (
+                                  <button
+                                    key={swatch.color}
+                                    type="button"
+                                    onMouseDown={(e) => e.preventDefault()}
+                                    onClick={() => applyColor(swatch.color)}
+                                    title={swatch.name}
+                                    aria-label={swatch.name}
+                                    className="w-6 h-6 rounded-md border border-black/10 cursor-pointer"
+                                    style={{ backgroundColor: swatch.color }}
                                   />
-                                  <span className="text-[11px] text-gray-600 font-sans font-medium">
-                                    Custom color picker
-                                  </span>
-                                </div>
+                                ))}
                               </div>
-                            )}
-                          </div>
-
-                          {/* Eraser / Clear Formatting */}
-                          <button
-                            type="button"
-                            onMouseDown={(e) => e.preventDefault()}
-                            onClick={() => executeCommand('removeFormat')}
-                            className="h-7 w-7 rounded-lg border border-gray-200 bg-white hover:bg-gray-100 text-gray-700 flex items-center justify-center transition-colors cursor-pointer shadow-3xs"
-                            title="Clear Formatting"
-                          >
-                            <Eraser size={14} />
-                          </button>
-
-                          {/* Strikethrough */}
-                          <button
-                            type="button"
-                            onMouseDown={(e) => e.preventDefault()}
-                            onClick={() => executeCommand('strikeThrough')}
-                            className="h-7 w-7 rounded-lg border border-gray-200 bg-white hover:bg-gray-100 text-gray-700 flex items-center justify-center transition-colors cursor-pointer shadow-3xs"
-                            title="Strikethrough"
-                          >
-                            <Strikethrough size={14} />
-                          </button>
-
-                          {/* Highlighter Popover */}
-                          <div className="relative" ref={highlightPickerRef}>
-                            <button
-                              type="button"
-                              onMouseDown={(e) => {
-                                e.preventDefault();
-                                saveSelection();
-                              }}
-                              onClick={() => {
-                                setShowHighlightPicker((prev) => !prev);
-                                setShowColorPicker(false);
-                              }}
-                              className={`h-7 w-7 rounded-lg border flex items-center justify-center transition-colors cursor-pointer shadow-3xs ${
-                                showHighlightPicker
-                                  ? 'bg-amber-50 border-amber-300 text-amber-600'
-                                  : 'border-gray-200 bg-white hover:bg-gray-100 text-gray-700'
-                              }`}
-                              title="Highlight Text"
-                            >
-                              <Highlighter size={14} />
-                            </button>
-
-                            {/* Highlight Swatches Popover */}
-                            {showHighlightPicker && (
-                              <div className="absolute left-0 top-full mt-2 p-3 bg-white border border-gray-200 rounded-2xl shadow-2xl z-50 w-48 space-y-2.5 animate-in fade-in zoom-in-95 duration-150">
-                                <div className="text-[10px] font-bold uppercase tracking-wider text-gray-400">
-                                  Highlight Color
-                                </div>
-                                <div className="grid grid-cols-4 gap-2">
-                                  {HIGHLIGHT_SWATCHES.map((swatch) => (
-                                    <button
-                                      key={swatch.name}
-                                      type="button"
-                                      onMouseDown={(e) => {
-                                        e.preventDefault();
-                                        applyHighlight(swatch.color);
-                                      }}
-                                      title={swatch.name}
-                                      className="w-7 h-7 rounded-lg border border-gray-200 hover:scale-110 active:scale-95 transition-all shadow-3xs cursor-pointer flex items-center justify-center text-xs font-bold"
-                                      style={{ backgroundColor: swatch.color === 'transparent' ? '#ffffff' : swatch.color }}
-                                    >
-                                      {swatch.color === 'transparent' && (
-                                        <span className="text-rose-500 font-bold leading-none">✕</span>
-                                      )}
-                                    </button>
-                                  ))}
-                                </div>
-                              </div>
-                            )}
-                          </div>
-
-                          {/* Align Left */}
-                          <button
-                            type="button"
-                            onMouseDown={(e) => e.preventDefault()}
-                            onClick={() => executeCommand('justifyLeft')}
-                            className="h-7 w-7 rounded-lg border border-gray-200 bg-white hover:bg-gray-100 text-gray-700 flex items-center justify-center transition-colors cursor-pointer shadow-3xs"
-                            title="Align Left"
-                          >
-                            <AlignLeft size={14} />
-                          </button>
-
-                          {/* Align Center */}
-                          <button
-                            type="button"
-                            onMouseDown={(e) => e.preventDefault()}
-                            onClick={() => executeCommand('justifyCenter')}
-                            className="h-7 w-7 rounded-lg border border-gray-200 bg-white hover:bg-gray-100 text-gray-700 flex items-center justify-center transition-colors cursor-pointer shadow-3xs"
-                            title="Align Center"
-                          >
-                            <AlignCenter size={14} />
-                          </button>
-
-                          {/* Align Right */}
-                          <button
-                            type="button"
-                            onMouseDown={(e) => e.preventDefault()}
-                            onClick={() => executeCommand('justifyRight')}
-                            className="h-7 w-7 rounded-lg border border-gray-200 bg-white hover:bg-gray-100 text-gray-700 flex items-center justify-center transition-colors cursor-pointer shadow-3xs"
-                            title="Align Right"
-                          >
-                            <AlignRight size={14} />
-                          </button>
-
-                          {/* Undo */}
-                          <button
-                            type="button"
-                            onMouseDown={(e) => e.preventDefault()}
-                            onClick={() => executeCommand('undo')}
-                            className="h-7 w-7 rounded-lg border border-gray-200 bg-white hover:bg-gray-100 text-gray-700 flex items-center justify-center transition-colors cursor-pointer shadow-3xs"
-                            title="Undo (Ctrl+Z)"
-                          >
-                            <Undo size={14} />
-                          </button>
-
-                          {/* Redo */}
-                          <button
-                            type="button"
-                            onMouseDown={(e) => e.preventDefault()}
-                            onClick={() => executeCommand('redo')}
-                            className="h-7 w-7 rounded-lg border border-gray-200 bg-white hover:bg-gray-100 text-gray-700 flex items-center justify-center transition-colors cursor-pointer shadow-3xs"
-                            title="Redo (Ctrl+Y)"
-                          >
-                            <Redo size={14} />
-                          </button>
-
-                          {/* HTML Mode Toggle */}
-                          <button
-                            type="button"
-                            onMouseDown={(e) => e.preventDefault()}
-                            onClick={toggleHtmlMode}
-                            className={`h-7 px-2.5 rounded-lg border text-xs font-mono font-bold flex items-center gap-1 transition-all cursor-pointer shadow-3xs ${
-                              isHtmlMode
-                                ? 'bg-indigo-600 border-indigo-600 text-white shadow-sm'
-                                : 'border-gray-200 bg-white hover:bg-gray-100 text-gray-700'
-                            }`}
-                            title={isHtmlMode ? 'Switch to Visual Editor' : 'Switch to HTML Code Mode'}
-                          >
-                            <Code size={13} />
-                            <span>&lt;/&gt;</span>
-                          </button>
+                              <label className="flex items-center gap-2 mt-3 text-sm text-slate-600 cursor-pointer">
+                                <input
+                                  type="color"
+                                  value={customTextColor}
+                                  onChange={(e) => setCustomTextColor(e.target.value)}
+                                  onBlur={(e) => applyColor(e.target.value)}
+                                  className="w-7 h-7 p-0.5 rounded-md border border-slate-200 bg-white cursor-pointer"
+                                />
+                                Other colour
+                              </label>
+                            </div>
+                          )}
                         </div>
-
-                        {/* Words and Characters Counter */}
-                        <div className="text-[11px] font-sans text-gray-400 select-none shrink-0 pr-1">
-                          Words: <span className="font-semibold text-gray-600">{wordCount}</span> &nbsp;&nbsp;
-                          Characters: <span className="font-semibold text-gray-600">{charCount}</span>
+                        <div className="relative" ref={highlightPickerRef}>
+                          <ToolbarButton
+                            icon={Highlighter}
+                            label="Highlight"
+                            active={showHighlightPicker}
+                            onClick={() => {
+                              saveSelection();
+                              setShowColorPicker(false);
+                              setShowHighlightPicker((prev) => !prev);
+                            }}
+                          />
+                          {showHighlightPicker && (
+                            <div className="absolute left-0 top-full mt-1.5 z-30 w-44 p-3 grid grid-cols-4 gap-2 bg-white border border-slate-200 rounded-xl shadow-lg">
+                              {HIGHLIGHT_SWATCHES.map((swatch) => (
+                                <button
+                                  key={swatch.name}
+                                  type="button"
+                                  onMouseDown={(e) => e.preventDefault()}
+                                  onClick={() => applyHighlight(swatch.color)}
+                                  title={swatch.name}
+                                  aria-label={swatch.name}
+                                  className="w-7 h-7 rounded-md border border-slate-200 cursor-pointer flex items-center justify-center text-slate-500"
+                                  style={{ backgroundColor: swatch.color === 'transparent' ? '#ffffff' : swatch.color }}
+                                >
+                                  {swatch.color === 'transparent' && <X size={14} />}
+                                </button>
+                              ))}
+                            </div>
+                          )}
                         </div>
-                      </div>
-                    </div>
-
-                    {/* Content Area */}
-                    {isHtmlMode ? (
-                      <textarea
-                        rows={10}
-                        value={message}
-                        onChange={(e) => setMessage(e.target.value)}
-                        placeholder="Write custom HTML code here or switch to visual mode..."
-                        className="w-full p-4 bg-slate-900 text-slate-100 font-mono text-xs leading-relaxed focus:outline-none resize-y min-h-[260px] custom-scrollbar border-0 rounded-b-2xl"
-                      />
-                    ) : (
-                      <div
-                        ref={editorRef}
-                        contentEditable
-                        onInput={(e) => {
-                          setMessage(e.currentTarget.innerHTML);
-                          saveSelection();
-                        }}
-                        onKeyUp={saveSelection}
-                        onMouseUp={saveSelection}
-                        onSelect={saveSelection}
-                        data-placeholder="Write your email content here or switch to HTML mode..."
-                        className="p-4 min-h-[260px] text-xs leading-relaxed focus:outline-none text-gray-800 font-sans custom-scrollbar prose prose-xs max-w-none rounded-b-2xl"
-                      />
+                        <ToolbarButton
+                          icon={RemoveFormatting}
+                          label="Clear formatting"
+                          onClick={() => executeCommand('removeFormat')}
+                        />
+                        <ToolbarDivider />
+                        <ToolbarButton icon={List} label="Bullet list" onClick={() => executeCommand('insertUnorderedList')} />
+                        <ToolbarButton
+                          icon={ListOrdered}
+                          label="Numbered list"
+                          onClick={() => executeCommand('insertOrderedList')}
+                        />
+                        <ToolbarButton icon={Outdent} label="Indent less" onClick={() => executeCommand('outdent')} />
+                        <ToolbarButton icon={Indent} label="Indent more" onClick={() => executeCommand('indent')} />
+                        <ToolbarDivider />
+                        <ToolbarButton icon={AlignLeft} label="Align left" onClick={() => executeCommand('justifyLeft')} />
+                        <ToolbarButton icon={AlignCenter} label="Align centre" onClick={() => executeCommand('justifyCenter')} />
+                        <ToolbarButton icon={AlignRight} label="Align right" onClick={() => executeCommand('justifyRight')} />
+                        <ToolbarDivider />
+                        <ToolbarButton icon={LinkIcon} label="Insert link" onClick={openLinkWindow} />
+                        <ToolbarButton icon={TableIcon} label="Insert table" onClick={handleInsertTable} />
+                        <ToolbarDivider />
+                        <ToolbarButton icon={Undo} label="Undo" onClick={() => executeCommand('undo')} />
+                        <ToolbarButton icon={Redo} label="Redo" onClick={() => executeCommand('redo')} />
+                      </>
                     )}
-                  </div>
-                </div>
-
-                {/* 6. Action Buttons */}
-                <div className="flex items-center justify-between gap-3 pt-2 border-t border-gray-100">
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    icon={RotateCcw}
-                    onClick={handleReset}
-                    className="text-gray-500 hover:text-gray-700 text-xs"
-                  >
-                    Reset Form
-                  </Button>
-
-                  <Button
-                    type="submit"
-                    disabled={sending}
-                    icon={Send}
-                    className="bg-indigo-600 hover:bg-indigo-700 text-white shadow-md shadow-indigo-600/20 text-xs px-6 py-2.5 font-bold cursor-pointer"
-                  >
-                    {sending
-                      ? 'Dispatching Email...'
-                      : targetType === 'all'
-                      ? `Broadcast to All Users (${usersList.length})`
-                      : selectedUsers.length > 1
-                      ? `Send to ${selectedUsers.length} Selected Users`
-                      : 'Send Email Now'}
-                  </Button>
-                </div>
-              </form>
-            </Card>
-
-            {/* Recent Sent Log Card */}
-            {sentHistory.length > 0 && (
-              <Card title="Recently Dispatched (This Session)">
-                <div className="space-y-2.5">
-                  {sentHistory.map((item) => (
-                    <div
-                      key={item.id}
-                      className="p-3 rounded-xl bg-gray-50 border border-gray-100 flex items-center justify-between text-xs"
-                    >
-                      <div className="flex items-center gap-2.5 min-w-0">
-                        <CheckCircle2 size={16} className="text-emerald-500 shrink-0" />
-                        <div className="min-w-0">
-                          <p className="font-semibold text-gray-800 truncate">{item.recipient}</p>
-                          <p className="text-[11px] text-gray-400 truncate max-w-xs">{item.subject}</p>
-                        </div>
-                      </div>
-                      <div className="flex items-center gap-1 text-[11px] text-gray-400 shrink-0">
-                        <Clock size={12} />
-                        {item.sentAt}
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              </Card>
-            )}
-          </div>
-
-          {/* Right Column: Live Email Preview (Col Span 5) */}
-          <div className={`lg:col-span-5 space-y-4 ${showPreviewMobile ? 'block' : 'hidden lg:block'}`}>
-            <Card title="Live Email Preview" icon={Eye}>
-              <div className="text-[11px] text-gray-400 mb-3">
-                Below is a 1:1 preview of how the recipient will see this email in their inbox.
-              </div>
-
-              {/* Email Container Mimic */}
-              <div className="border border-gray-200 rounded-2xl bg-gray-50/80 p-4 font-sans shadow-inner overflow-hidden">
-                <div className="bg-white rounded-xl border border-gray-200 shadow-sm p-5 space-y-4">
-                  {/* Brand Header with CosmeGlow Logo */}
-                  <div className="text-center pb-4 border-b border-gray-200">
-                    <img
-                      src="/logo.png"
-                      alt="CosmeGlow"
-                      className="h-10 mx-auto object-contain"
+                    <ToolbarButton
+                      icon={Code}
+                      label={isHtmlMode ? 'Back to the editor' : 'Edit as HTML'}
+                      active={isHtmlMode}
+                      onClick={toggleHtmlMode}
                     />
                   </div>
 
-                  {/* Subject and Recipient Info */}
-                  <div className="pt-2">
-                    <h3 className="text-sm font-bold text-gray-900 leading-snug">
-                      {subject.trim() || 'Subject will appear here...'}
-                    </h3>
-                    <p className="text-[11px] text-gray-500 mt-1">
-                      To:{' '}
-                      {targetType === 'all'
-                        ? 'All Registered Users'
-                        : selectedUsers.length === 1
-                        ? `${selectedUsers[0].name || ''} <${selectedUsers[0].email}>`
-                        : selectedUsers.length > 1
-                        ? `${selectedUsers[0].name || selectedUsers[0].email}, ${selectedUsers[1].name || selectedUsers[1].email}${
-                            selectedUsers.length > 2 ? ` (+${selectedUsers.length - 2} others)` : ''
-                          } [${selectedUsers.length} recipients]`
-                        : 'recipient@domain.com'}
-                    </p>
-                    {showCc && cc.trim() && (
-                      <p className="text-[11px] text-gray-500 mt-0.5">
-                        <span className="font-semibold text-gray-600">CC:</span> {cc.trim()}
-                      </p>
-                    )}
-                    {showBcc && bcc.trim() && (
-                      <p className="text-[11px] text-gray-500 mt-0.5">
-                        <span className="font-semibold text-gray-600">BCC:</span> {bcc.trim()}
-                      </p>
-                    )}
-                  </div>
-
-                  {/* Body Content */}
-                  <div className="border-t border-b border-gray-100 py-4 text-xs text-gray-700 leading-relaxed min-h-[120px]">
-                    {message.trim() ? (
-                      <div
-                        className="space-y-2 email-preview-content"
-                        dangerouslySetInnerHTML={{ __html: message }}
+                  {isHtmlMode ? (
+                    <div className="p-2">
+                      <textarea
+                        rows={12}
+                        aria-label="Email text as HTML"
+                        value={message}
+                        onChange={(e) => setMessage(e.target.value)}
+                        className="w-full font-mono"
                       />
-                    ) : (
-                      <p className="text-gray-400 italic">
-                        Write your message in the compose box to preview it formatted here...
-                      </p>
-                    )}
-                  </div>
-
-                  {/* Support Notice */}
-                  <div className="text-center py-2 text-[11px] text-gray-500">
-                    Need assistance? Contact our support team at{' '}
-                    <span className="font-semibold text-gray-800">support@cosmeglow.com</span>
-                  </div>
-
-                  {/* Footer */}
-                  <div className="border-t border-gray-150 pt-3 text-center text-[10px] text-gray-400">
-                    &copy; {new Date().getFullYear()} <strong>COSMEGLOW</strong>. All rights reserved.
-                  </div>
+                    </div>
+                  ) : (
+                    <div
+                      ref={editorRef}
+                      contentEditable
+                      role="textbox"
+                      aria-multiline="true"
+                      aria-label="Email text"
+                      onInput={(e) => {
+                        setMessage(e.currentTarget.innerHTML);
+                        saveSelection();
+                      }}
+                      onFocus={closeColorPickers}
+                      onKeyUp={saveSelection}
+                      onMouseUp={saveSelection}
+                      data-placeholder="Write your email here"
+                      className="p-3 min-h-64 text-sm leading-relaxed text-slate-800 focus:outline-none break-words"
+                    />
+                  )}
                 </div>
+              </Field>
+
+              <div className="flex items-center justify-end gap-2">
+                <Button variant="ghost" onClick={handleReset} disabled={sending}>
+                  Clear
+                </Button>
+                <Button type="submit" icon={Send} loading={sending}>
+                  {sending
+                    ? 'Sending...'
+                    : targetType === 'all'
+                      ? `Send to all (${customerCount})`
+                      : selectedUsers.length > 1
+                        ? `Send to ${selectedUsers.length}`
+                        : 'Send email'}
+                </Button>
               </div>
+            </form>
+          </Card>
+
+          {sentHistory.length > 0 && (
+            <Card title="Sent just now" bodyClassName="">
+              <ul className="divide-y divide-slate-100">
+                {sentHistory.map((item) => (
+                  <li key={item.id} className="flex items-center justify-between gap-4 px-4 sm:px-5 py-3 text-sm">
+                    <span className="min-w-0">
+                      <span className="block text-slate-900 truncate">{item.subject}</span>
+                      <span className="block text-xs text-slate-500 truncate">{item.recipient}</span>
+                    </span>
+                    <span className="text-xs text-slate-500 shrink-0">{item.sentAt}</span>
+                  </li>
+                ))}
+              </ul>
             </Card>
-          </div>
+          )}
         </div>
+
+        <Card title="Preview" className="xl:col-span-2 xl:sticky xl:top-20 min-w-0">
+          <div className="border border-slate-200 rounded-lg p-5 space-y-4 overflow-x-auto">
+            <img src="/logo.png" alt="CosmeGlow" className="h-10 mx-auto object-contain" />
+            <div className="pt-4 border-t border-slate-100">
+              <p className="text-sm font-semibold text-slate-900 break-words">{subject.trim() || 'Subject'}</p>
+              <p className="text-xs text-slate-500 mt-0.5 break-words">
+                To:{' '}
+                {targetType === 'all'
+                  ? 'all customers'
+                  : selectedUsers.length === 0
+                    ? '—'
+                    : selectedUsers.length === 1
+                      ? selectedUsers[0].email
+                      : `${selectedUsers.length} customers`}
+              </p>
+            </div>
+            {message.trim() ? (
+              <div
+                className="email-preview-content text-sm text-slate-700 leading-relaxed min-h-32 break-words"
+                dangerouslySetInnerHTML={{ __html: message }}
+              />
+            ) : (
+              <p className="text-sm text-slate-500 min-h-32">Your text appears here.</p>
+            )}
+            <div className="pt-4 border-t border-slate-100 text-center text-xs text-slate-500 space-y-1">
+              <p className="text-xs text-slate-500">Need assistance? Contact our support team at support@cosmeglow.com</p>
+              <p className="text-xs text-slate-500">© {new Date().getFullYear()} COSMEGLOW. All rights reserved.</p>
+            </div>
+          </div>
+        </Card>
       </div>
 
-      {/* Select Registered Customer Modal (Multi-select with checkboxes!) */}
-      {userModalOpen && (
-        <div className="fixed inset-0 bg-black/60 backdrop-blur-xs flex items-center justify-center z-50 p-4">
-          <div className="bg-white rounded-3xl max-w-lg w-full shadow-2xl border border-gray-150 flex flex-col max-h-[85vh] overflow-hidden animate-in fade-in zoom-in-95 duration-200">
-            {/* Modal Header */}
-            <div className="p-5 border-b border-gray-100 flex items-center justify-between">
-              <div>
-                <h3 className="text-base font-bold text-gray-900 font-display">
-                  Select Registered Customers
-                </h3>
-                <p className="text-xs text-gray-500 mt-0.5">
-                  Select one or multiple users to receive this email ({tempSelectedIds.length} selected)
-                </p>
-              </div>
-              <button
-                type="button"
-                onClick={() => setUserModalOpen(false)}
-                className="w-8 h-8 rounded-full bg-gray-100 hover:bg-gray-200 text-gray-600 flex items-center justify-center transition-colors cursor-pointer"
-              >
-                <X size={15} />
-              </button>
-            </div>
-
-            {/* Modal Search Bar */}
-            <div className="p-4 border-b border-gray-100 bg-gray-50/60 space-y-3">
-              <div className="relative">
-                <div className="absolute left-3.5 top-0 bottom-0 flex items-center justify-center pointer-events-none z-10">
-                  <Search size={16} className="text-gray-400 shrink-0" />
-                </div>
-                <input
-                  type="text"
-                  placeholder="Search by customer name or email..."
-                  value={modalSearchTerm}
-                  onChange={(e) => setModalSearchTerm(e.target.value)}
-                  className="w-full pl-11 pr-4 py-2.5 bg-white border border-gray-200 rounded-xl text-xs focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500"
-                  style={{ paddingLeft: '2.75rem' }}
-                  autoFocus
-                />
-              </div>
-
-              {/* Master Select All Checkbox bar */}
-              <div className="flex items-center justify-between px-1 text-xs">
-                <button
-                  type="button"
-                  onClick={handleToggleSelectAll}
-                  className="flex items-center gap-2 font-bold text-indigo-700 hover:text-indigo-900 cursor-pointer"
-                >
-                  {isAllModalSelected ? (
-                    <CheckSquare size={16} className="text-indigo-600 fill-indigo-50" />
-                  ) : (
-                    <Square size={16} className="text-gray-400" />
-                  )}
-                  <span>
-                    {isAllModalSelected ? 'Deselect All' : `Select All (${modalFilteredUsers.length})`}
+      <Modal
+        open={userModalOpen}
+        onClose={() => setUserModalOpen(false)}
+        title="Choose customers"
+        footer={
+          <>
+            <Button variant="secondary" onClick={() => setUserModalOpen(false)}>
+              Cancel
+            </Button>
+            <Button onClick={confirmModalSelection}>Done ({tempSelectedIds.length})</Button>
+          </>
+        }
+      >
+        <SearchInput
+          value={modalSearchTerm}
+          onChange={setModalSearchTerm}
+          placeholder="Search by name or email"
+          className="w-full"
+        />
+        {modalFilteredUsers.length === 0 ? (
+          <p className="py-8 text-center text-sm text-slate-500">No customers found.</p>
+        ) : (
+          <ul className="mt-2 divide-y divide-slate-100">
+            <li>
+              <label className="flex items-center gap-3 py-2.5 text-sm font-medium text-slate-900 cursor-pointer">
+                <input type="checkbox" checked={isAllModalSelected} onChange={handleToggleSelectAll} className="w-4 h-4" />
+                Select all ({modalFilteredUsers.length})
+              </label>
+            </li>
+            {modalFilteredUsers.map((u) => (
+              <li key={u._id}>
+                <label className="flex items-center gap-3 py-2.5 text-sm cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={tempSelectedIds.includes(u._id)}
+                    onChange={() => toggleUserCheckbox(u._id)}
+                    className="w-4 h-4 shrink-0"
+                  />
+                  <span className="flex-1 min-w-0">
+                    <span className="block text-slate-900 truncate">{u.name || 'Customer'}</span>
+                    <span className="block text-xs text-slate-500 truncate">{u.email}</span>
                   </span>
-                </button>
-                <span className="text-[11px] text-gray-500 font-medium">
-                  {tempSelectedIds.length} of {usersList.length} selected
-                </span>
-              </div>
-            </div>
+                  {!!u.orders && (
+                    <span className="text-xs text-slate-500 shrink-0">
+                      {u.orders} {u.orders === 1 ? 'order' : 'orders'}
+                    </span>
+                  )}
+                </label>
+              </li>
+            ))}
+          </ul>
+        )}
+        {withoutEmail > 0 && (
+          <p className="pt-3 text-xs text-slate-500">
+            {withoutEmail === 1
+              ? '1 person without an email address is not listed.'
+              : `${withoutEmail} people without an email address are not listed.`}
+          </p>
+        )}
+      </Modal>
 
-            {/* Modal User List with Checkboxes */}
-            <div className="flex-1 overflow-y-auto p-3 space-y-1.5 custom-scrollbar divide-y divide-gray-50">
-              {modalFilteredUsers.length === 0 ? (
-                <div className="p-8 text-center text-gray-400 text-xs">
-                  No registered users match your search.
-                </div>
-              ) : (
-                modalFilteredUsers.map((u) => {
-                  const isChecked = tempSelectedIds.includes(u._id);
-                  return (
-                    <div
-                      key={u._id}
-                      onClick={() => toggleUserCheckbox(u._id)}
-                      className={`p-3 rounded-2xl flex items-center justify-between gap-3 cursor-pointer transition-all ${
-                        isChecked
-                          ? 'bg-indigo-50/80 border border-indigo-200'
-                          : 'hover:bg-gray-50 border border-transparent'
-                      }`}
-                    >
-                      <div className="flex items-center gap-3 min-w-0">
-                        {/* Custom Checkbox */}
-                        <div className="shrink-0 flex items-center justify-center">
-                          <input
-                            type="checkbox"
-                            checked={isChecked}
-                            onChange={() => toggleUserCheckbox(u._id)}
-                            onClick={(e) => e.stopPropagation()}
-                            className="w-4 h-4 text-indigo-600 rounded border-gray-300 focus:ring-indigo-500 cursor-pointer"
-                          />
-                        </div>
+      <Modal
+        open={linkOpen}
+        onClose={() => setLinkOpen(false)}
+        title="Insert link"
+        width="max-w-sm"
+        footer={
+          <>
+            <Button variant="secondary" onClick={() => setLinkOpen(false)}>
+              Cancel
+            </Button>
+            <Button type="submit" form="link-form">
+              Insert
+            </Button>
+          </>
+        }
+      >
+        <form id="link-form" onSubmit={insertLink}>
+          <Field label="Link" required htmlFor="linkUrl">
+            <input
+              id="linkUrl"
+              type="text"
+              autoFocus
+              value={linkUrl}
+              onChange={(e) => setLinkUrl(e.target.value)}
+              placeholder="https://"
+              className="w-full"
+            />
+          </Field>
+        </form>
+      </Modal>
 
-                        {/* Avatar */}
-                        <div className={`w-9 h-9 rounded-xl bg-gradient-to-tr ${getAvatarGradient(u.name || u.email)} text-white font-bold flex items-center justify-center text-xs shadow-xs shrink-0`}>
-                          {getInitials(u.name, u.email)}
-                        </div>
-
-                        {/* User Info */}
-                        <div className="min-w-0">
-                          <p className="font-bold text-gray-900 text-xs truncate">
-                            {u.name || 'Customer'}
-                          </p>
-                          <p className="text-[11px] text-gray-500 font-sans truncate">
-                            {u.email}
-                          </p>
-                        </div>
-                      </div>
-
-                      <div className="flex items-center gap-2 shrink-0">
-                        {u.orders !== undefined && u.orders > 0 && (
-                          <span className="text-[10px] font-semibold px-2 py-0.5 rounded-lg bg-amber-50 text-amber-700 border border-amber-200/80">
-                            {u.orders} {u.orders === 1 ? 'order' : 'orders'}
-                          </span>
-                        )}
-                      </div>
-                    </div>
-                  );
-                })
-              )}
-            </div>
-
-            {/* Modal Footer with Confirm Button */}
-            <div className="p-4 border-t border-gray-100 bg-gray-50/80 flex items-center justify-between text-xs">
-              <span className="font-semibold text-gray-600">
-                {tempSelectedIds.length} user(s) selected
-              </span>
-              <div className="flex items-center gap-2">
-                <button
-                  type="button"
-                  onClick={() => setUserModalOpen(false)}
-                  className="px-4 py-2 rounded-xl bg-white border border-gray-200 text-gray-700 font-semibold hover:bg-gray-100 transition-colors cursor-pointer"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="button"
-                  onClick={confirmModalSelection}
-                  className="px-5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white font-bold transition-all shadow-sm shadow-indigo-600/20 cursor-pointer"
-                >
-                  Done ({tempSelectedIds.length})
-                </button>
-              </div>
-            </div>
-          </div>
-        </div>
-      )}
+      <ConfirmDialog
+        open={confirmAllOpen}
+        title="Send to all customers"
+        message={`Send "${subject.trim()}" to all ${customerCount} customers? This cannot be undone.`}
+        confirmLabel="Send to all"
+        tone="primary"
+        loading={sending}
+        onConfirm={sendEmail}
+        onCancel={() => setConfirmAllOpen(false)}
+      />
     </AdminLayout>
   );
 };

@@ -1,31 +1,33 @@
 import React, { useState, useEffect, useMemo, useRef } from 'react';
-import {
-  Save,
-  Image,
-  Upload,
-  RefreshCw,
-  Package,
-  ChevronDown,
-  Search,
-  Check,
-  Sparkles,
-  ShoppingBag,
-  X
-} from 'lucide-react';
+import { ChevronDown, Check, Sparkles } from 'lucide-react';
 import { toast } from 'sonner';
 import AdminLayout from '../../components/admin/AdminLayout';
 import Card from '../../components/admin/Card';
 import Button from '../../components/admin/Button';
-import BannerSetManager, { type BannerLinkGroup } from '../../components/admin/BannerSetManager';
+import Field from '../../components/admin/Field';
+import ImageUpload from '../../components/admin/ImageUpload';
+import SearchInput from '../../components/admin/SearchInput';
+import StatusBadge from '../../components/admin/StatusBadge';
+import Thumb from '../../components/admin/Thumb';
+import SaveBar from '../../components/admin/SaveBar';
+import { PageLoading, PageMessage } from '../../components/admin/PageState';
+import BannerSetManager from '../../components/admin/BannerSetManager';
+import type { SelectGroup } from '../../components/admin/Select';
 import { useAuth } from '../../context/AuthContext';
 import { useStore } from '../../context/StoreContext';
 import { API_BASE_URL } from '../../config';
 import { deleteMedia } from '../../services/media';
 import { compressImage } from '../../util/image.util';
 import { resolveBannerLink } from '../../util/banner.util';
+import { formatPrice } from '../../util/format.util';
 import type { AppSettings } from '../../types';
 
-const formatINR = (value: number) => `₹${Number(value || 0).toLocaleString('en-IN', { maximumFractionDigits: 2 })}`;
+type AboutField = 'aboutMain' | 'aboutSecondary';
+
+const ABOUT_PHOTOS: { field: AboutField; label: string; hint: string }[] = [
+  { field: 'aboutMain', label: 'Main photo', hint: 'Large photo of the About section.' },
+  { field: 'aboutSecondary', label: 'Small photo', hint: 'Sits over the bottom left corner of the main photo.' },
+];
 
 const HomepageImages: React.FC = () => {
   const { accessToken } = useAuth();
@@ -47,7 +49,7 @@ const HomepageImages: React.FC = () => {
   const changeBannerLink = (imageUrl: string, link: string) =>
     setBannerLinks((prev) => ({ ...prev, [imageUrl]: link }));
 
-  const bannerLinkGroups: BannerLinkGroup[] = useMemo(
+  const bannerLinkGroups: SelectGroup[] = useMemo(
     () =>
       [
         {
@@ -142,7 +144,7 @@ const HomepageImages: React.FC = () => {
     };
   }, [accessToken]);
 
-  const handleImageUpload = async (file: File, field: 'aboutMain' | 'aboutSecondary') => {
+  const handleImageUpload = async (file: File, field: AboutField) => {
     if (!file) return;
 
     const allowedTypes = ['image/jpeg', 'image/jpg', 'image/png', 'image/webp'];
@@ -175,7 +177,7 @@ const HomepageImages: React.FC = () => {
         const data = await response.json();
         await deleteMedia(images[field], accessToken);
         setImages((prev) => ({ ...prev, [field]: data.url }));
-        toast.success(`About Section image uploaded successfully!`);
+        toast.success('Photo uploaded. Click "Save changes" to publish.');
       } else {
         const err = await response.json();
         toast.error(err.message || 'Image upload failed.');
@@ -233,13 +235,13 @@ const HomepageImages: React.FC = () => {
       if (response.ok) {
         const data = await response.json();
         updateLocalSettings(data.settings);
-        toast.success('Homepage settings updated successfully!');
+        toast.success('Changes saved');
       } else {
-        toast.error('Failed to update homepage settings.');
+        toast.error('Failed to save the changes.');
       }
     } catch (error) {
       console.error('Error updating homepage settings:', error);
-      toast.error('Failed to update homepage settings.');
+      toast.error('Failed to save the changes.');
     } finally {
       setSaving(false);
     }
@@ -258,422 +260,188 @@ const HomepageImages: React.FC = () => {
 
   if (loading) {
     return (
-      <AdminLayout title="Homepage Content">
-        <div className="flex items-center justify-center min-h-[400px]">
-          {loadFailed ? (
-            <p className="text-sm text-slate-500">Homepage settings could not be loaded. Please refresh the page.</p>
-          ) : (
-            <div className="w-10 h-10 border-4 border-primary/20 border-t-primary rounded-full animate-spin" />
-          )}
-        </div>
+      <AdminLayout>
+        {loadFailed ? (
+          <PageMessage>Homepage settings could not be loaded. Please refresh the page.</PageMessage>
+        ) : (
+          <PageLoading />
+        )}
       </AdminLayout>
     );
   }
 
+  const optionClass = (selected: boolean) =>
+    `w-full p-2 rounded-lg flex items-center gap-3 text-left text-sm transition-colors cursor-pointer ${
+      selected ? 'bg-slate-100' : 'hover:bg-slate-50'
+    }`;
+
   return (
-    <AdminLayout title="Homepage Images & Content">
-      <div className="space-y-6">
-        <div className="flex items-center justify-between border-b border-slate-100 pb-4">
-          <div>
-            <h2 className="text-base font-bold text-slate-800">Homepage Layout & Media</h2>
-            <p className="text-xs text-slate-400 mt-0.5">Configure the slider banner, spotlight product under banner, and about section visuals.</p>
-          </div>
-          <Button icon={Save} size="sm" onClick={handleSave} disabled={saving || !!uploadingField}>
-            {saving ? 'Saving Changes...' : 'Save Changes'}
-          </Button>
-        </div>
+    <AdminLayout>
+      <div className="space-y-4 sm:space-y-6">
+        <Card title="Homepage banners" subtitle="Slides at the top of the homepage">
+          <BannerSetManager
+            desktop={banners}
+            mobile={mobileBanners}
+            onDesktopChange={setBanners}
+            onMobileChange={setMobileBanners}
+            links={bannerLinks}
+            onLinkChange={changeBannerLink}
+            linkGroups={bannerLinkGroups}
+            folder="CosmeGlow/home-banners"
+            accessToken={accessToken}
+          />
+        </Card>
 
-        <div className="space-y-8">
+        <Card title="Shop page banners" subtitle="Slides at the top of the shop page">
+          <BannerSetManager
+            desktop={shopBanners}
+            mobile={shopMobileBanners}
+            onDesktopChange={setShopBanners}
+            onMobileChange={setShopMobileBanners}
+            links={bannerLinks}
+            onLinkChange={changeBannerLink}
+            linkGroups={bannerLinkGroups}
+            folder="CosmeGlow/shop-banners"
+            accessToken={accessToken}
+          />
+        </Card>
 
-          {/* 1. Homepage banner slider (desktop + phone sets) */}
-          <Card title="Homepage Banner Slider" subtitle="Auto-scrolling banners at the top of the homepage" icon={Image}>
-            <BannerSetManager
-              desktop={banners}
-              mobile={mobileBanners}
-              onDesktopChange={setBanners}
-              onMobileChange={setMobileBanners}
-              links={bannerLinks}
-              onLinkChange={changeBannerLink}
-              linkGroups={bannerLinkGroups}
-              folder="CosmeGlow/home-banners"
-              pageLabel="homepage"
-              accessToken={accessToken}
-            />
-          </Card>
+        <Card title="Spotlight product" subtitle="Shown on the homepage right under the banners">
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-5 items-start">
+            <Field label="Product" hint="Automatic always shows the newest best seller.">
+              <div className="relative" ref={dropdownRef}>
+                <button
+                  type="button"
+                  onClick={() => (isProductDropdownOpen ? closeProductDropdown() : setIsProductDropdownOpen(true))}
+                  aria-label="Choose the spotlight product"
+                  aria-haspopup="listbox"
+                  aria-expanded={isProductDropdownOpen}
+                  className="w-full h-9 pointer-coarse:h-11 px-3 bg-white border border-slate-200 hover:border-slate-300 rounded-lg flex items-center gap-2 text-left text-sm text-slate-900 cursor-pointer"
+                >
+                  <span className="flex-1 min-w-0 truncate">
+                    {spotlightProductId ? currentlyFeaturedProduct?.name || 'Product not found, choose another' : 'Automatic'}
+                  </span>
+                  <ChevronDown size={16} className="text-slate-500 shrink-0" />
+                </button>
 
-          {/* 1.5 Shop page banner slider (desktop + phone sets) */}
-          <Card title="Shop Page Banner Slider" subtitle="Auto-scrolling banners at the top of the /shop page" icon={ShoppingBag}>
-            <BannerSetManager
-              desktop={shopBanners}
-              mobile={shopMobileBanners}
-              onDesktopChange={setShopBanners}
-              onMobileChange={setShopMobileBanners}
-              links={bannerLinks}
-              onLinkChange={changeBannerLink}
-              linkGroups={bannerLinkGroups}
-              folder="CosmeGlow/shop-banners"
-              pageLabel="shop page"
-              accessToken={accessToken}
-            />
-          </Card>
-
-          {/* 2. Spotlight product shown right under the banner */}
-          <Card title="Spotlight Product" subtitle="Featured on the homepage right under the banner slider" icon={Package}>
-            <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-              {/* Picker */}
-              <div className="lg:col-span-5 space-y-3">
-                <div>
-                  <span className="text-xs font-bold text-slate-800 block">Choose product</span>
-                  <p className="text-[11px] text-slate-500 mt-0.5 font-sans leading-relaxed">
-                    Shown with its real photos, price, size and Buy Now button. Choose <strong>Automatic</strong> to always
-                    feature the newest best seller.
-                  </p>
-                </div>
-
-                <div className="relative" ref={dropdownRef}>
-                  <button
-                    type="button"
-                    onClick={() => (isProductDropdownOpen ? closeProductDropdown() : setIsProductDropdownOpen(true))}
-                    aria-haspopup="listbox"
-                    aria-expanded={isProductDropdownOpen}
-                    className={`w-full h-14 pl-2.5 pr-3.5 bg-white border rounded-xl flex items-center gap-3 text-left transition-all cursor-pointer focus:outline-none ${
-                      isProductDropdownOpen
-                        ? 'border-slate-900 ring-4 ring-slate-900/5'
-                        : 'border-slate-200 hover:border-slate-300'
-                    }`}
-                  >
-                    {spotlightProductId && currentlyFeaturedProduct ? (
-                      <img
-                        src={currentlyFeaturedProduct.image}
-                        alt=""
-                        className="w-9 h-9 rounded-lg object-cover border border-slate-200 shrink-0"
-                      />
-                    ) : (
-                      <span className="w-9 h-9 rounded-lg bg-primary/10 text-primary flex items-center justify-center shrink-0">
-                        <Sparkles size={16} />
-                      </span>
-                    )}
-                    <span className="flex-1 min-w-0">
-                      <span className="block text-xs font-bold text-slate-900 truncate">
-                        {spotlightProductId
-                          ? currentlyFeaturedProduct?.name || 'Selected product not found'
-                          : 'Automatic — newest best seller'}
-                      </span>
-                      <span className="block text-[11px] text-slate-500 truncate mt-0.5">
-                        {spotlightProductId
-                          ? currentlyFeaturedProduct
-                            ? `${formatINR(currentlyFeaturedProduct.price)} · ${currentlyFeaturedProduct.category || 'Skincare'}`
-                            : 'It may have been deleted — pick another product'
-                          : currentlyFeaturedProduct
-                            ? `Currently showing: ${currentlyFeaturedProduct.name}`
-                            : 'No products in the store yet'}
-                      </span>
-                    </span>
-                    <ChevronDown
-                      size={16}
-                      className={`text-slate-400 shrink-0 transition-transform duration-200 ${isProductDropdownOpen ? 'rotate-180' : ''}`}
-                    />
-                  </button>
-
-                  {isProductDropdownOpen && (
-                    <div className="absolute top-full left-0 right-0 mt-2 z-50 bg-white border border-slate-200 rounded-2xl shadow-xl overflow-hidden">
-                      {/* Search — the icon is a flex item, so it never overlaps the text */}
-                      <div className="p-2 border-b border-slate-100">
-                        <div className="flex items-center gap-2 h-10 px-3 bg-slate-50 border border-slate-200 rounded-xl focus-within:border-slate-400 focus-within:bg-white transition-colors">
-                          <Search size={15} className="text-slate-400 shrink-0" />
-                          <input
-                            type="text"
-                            autoFocus
-                            value={productSearch}
-                            onChange={(e) => setProductSearch(e.target.value)}
-                            onKeyDown={(e) => {
-                              if (e.key === 'Escape') closeProductDropdown();
-                            }}
-                            placeholder="Search by product or category..."
-                            className="flex-1 min-w-0 bg-transparent text-xs text-slate-800 placeholder:text-slate-400 focus:outline-none font-sans"
-                          />
-                          {productSearch && (
-                            <button
-                              type="button"
-                              onClick={() => setProductSearch('')}
-                              className="shrink-0 p-0.5 rounded text-slate-400 hover:text-slate-700 cursor-pointer"
-                              aria-label="Clear search"
-                            >
-                              <X size={13} />
-                            </button>
-                          )}
-                        </div>
-                      </div>
-
-                      <div className="max-h-72 overflow-y-auto overscroll-contain p-1.5 space-y-0.5" role="listbox">
-                        {/* Automatic option */}
-                        <button
-                          type="button"
-                          role="option"
-                          aria-selected={!spotlightProductId}
-                          onClick={() => chooseSpotlight('')}
-                          className={`w-full p-2 rounded-xl flex items-center gap-3 text-left transition-colors cursor-pointer ${
-                            !spotlightProductId ? 'bg-primary/10' : 'hover:bg-slate-50'
-                          }`}
-                        >
-                          <span className="w-9 h-9 rounded-lg bg-primary/10 text-primary flex items-center justify-center shrink-0">
-                            <Sparkles size={15} />
-                          </span>
-                          <span className="flex-1 min-w-0">
-                            <span className={`block text-xs font-bold truncate ${!spotlightProductId ? 'text-primary' : 'text-slate-800'}`}>
-                              Automatic
-                            </span>
-                            <span className="block text-[10px] text-slate-400 truncate">Always shows the newest best seller</span>
-                          </span>
-                          {!spotlightProductId && <Check size={16} className="text-primary shrink-0" />}
-                        </button>
-
-                        {filteredProducts.length === 0 ? (
-                          <div className="px-3 py-6 text-center text-xs text-slate-400 font-sans">
-                            No products match "{productSearch}".
-                          </div>
-                        ) : (
-                          filteredProducts.map((p) => {
-                            const isSelected =
-                              String(spotlightProductId) === String(p.id) ||
-                              (!!p._id && String(spotlightProductId) === String(p._id));
-                            return (
-                              <button
-                                key={p.id}
-                                type="button"
-                                role="option"
-                                aria-selected={isSelected}
-                                onClick={() => chooseSpotlight(p.id)}
-                                className={`w-full p-2 rounded-xl flex items-center gap-3 text-left transition-colors cursor-pointer ${
-                                  isSelected ? 'bg-primary/10' : 'hover:bg-slate-50'
-                                }`}
-                              >
-                                <img
-                                  src={p.image}
-                                  alt=""
-                                  className="w-9 h-9 rounded-lg object-cover border border-slate-200 shrink-0"
-                                  loading="lazy"
-                                />
-                                <span className="flex-1 min-w-0">
-                                  <span className={`block text-xs font-bold truncate ${isSelected ? 'text-primary' : 'text-slate-800'}`}>
-                                    {p.name}
-                                  </span>
-                                  <span className="flex items-center gap-1.5 text-[10px] text-slate-400 font-sans min-w-0">
-                                    <span className="shrink-0">{formatINR(p.price)}</span>
-                                    <span className="shrink-0">·</span>
-                                    <span className="truncate">{p.category || 'Skincare'}</span>
-                                    {p.isBestSeller && (
-                                      <span className="shrink-0 text-amber-700 font-bold bg-amber-50 px-1 rounded text-[9px]">★ Best Seller</span>
-                                    )}
-                                  </span>
-                                </span>
-                                {isSelected && <Check size={16} className="text-primary shrink-0" />}
-                              </button>
-                            );
-                          })
-                        )}
-                      </div>
-                    </div>
-                  )}
-                </div>
-              </div>
-
-              {/* Live preview of what the homepage shows */}
-              <div className="lg:col-span-7">
-                {currentlyFeaturedProduct ? (
-                  <div className="rounded-2xl border border-slate-200 bg-gradient-to-br from-slate-50 to-white p-4 sm:p-5 flex flex-col sm:flex-row gap-5">
-                    <div className="w-full sm:w-36 aspect-square rounded-xl overflow-hidden bg-white border border-slate-200 shrink-0">
-                      <img
-                        src={currentlyFeaturedProduct.image}
-                        alt={currentlyFeaturedProduct.name}
-                        className="w-full h-full object-cover"
+                {isProductDropdownOpen && (
+                  <div className="absolute top-full left-0 right-0 mt-1.5 z-30 bg-white border border-slate-200 rounded-xl shadow-lg overflow-hidden">
+                    <div
+                      className="p-2 border-b border-slate-100"
+                      onKeyDown={(e) => e.key === 'Escape' && closeProductDropdown()}
+                    >
+                      <SearchInput
+                        value={productSearch}
+                        onChange={setProductSearch}
+                        placeholder="Search products"
+                        className="w-full"
                       />
                     </div>
-
-                    <div className="flex-1 min-w-0">
-                      <div className="flex flex-wrap items-center gap-1.5">
-                        <span className="inline-flex items-center gap-1.5 text-[10px] font-bold text-emerald-700 bg-emerald-50 border border-emerald-200/70 px-2 py-0.5 rounded-full">
-                          <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" />
-                          Live on homepage
+                    <div className="max-h-72 overflow-y-auto overscroll-contain p-1.5" role="listbox" aria-label="Products">
+                      <button
+                        type="button"
+                        role="option"
+                        aria-selected={!spotlightProductId}
+                        onClick={() => chooseSpotlight('')}
+                        className={optionClass(!spotlightProductId)}
+                      >
+                        <span className="w-8 h-8 rounded-md bg-slate-100 text-slate-500 flex items-center justify-center shrink-0">
+                          <Sparkles size={16} />
                         </span>
-                        <span className="text-[10px] font-bold text-slate-600 bg-slate-100 border border-slate-200/70 px-2 py-0.5 rounded-full">
-                          {spotlightProductId ? 'Chosen manually' : 'Automatic'}
+                        <span className="flex-1 min-w-0 text-slate-900 truncate">
+                          Automatic <span className="text-slate-500">(newest best seller)</span>
                         </span>
-                      </div>
-
-                      <p className="text-[10px] font-bold uppercase tracking-widest text-primary mt-3">
-                        {currentlyFeaturedProduct.category || 'Skincare'}
-                      </p>
-                      <h3 className="text-base sm:text-lg font-bold text-slate-900 font-display leading-snug mt-0.5 break-words">
-                        {currentlyFeaturedProduct.name}
-                      </h3>
-
-                      <div className="flex flex-wrap items-baseline gap-2 mt-2">
-                        <span className="text-lg font-extrabold text-slate-900 font-display">
-                          {formatINR(currentlyFeaturedProduct.price)}
-                        </span>
-                        {!!currentlyFeaturedProduct.oldPrice && currentlyFeaturedProduct.oldPrice > currentlyFeaturedProduct.price && (
-                          <>
-                            <span className="text-xs text-slate-400 line-through">{formatINR(currentlyFeaturedProduct.oldPrice)}</span>
-                            <span className="text-[10px] font-bold text-rose-600 bg-rose-50 px-1.5 py-0.5 rounded">
-                              {Math.round(
-                                ((currentlyFeaturedProduct.oldPrice - currentlyFeaturedProduct.price) / currentlyFeaturedProduct.oldPrice) * 100
-                              )}
-                              % OFF
-                            </span>
-                          </>
-                        )}
-                      </div>
-
-                      <div className="flex flex-wrap gap-1.5 mt-3">
-                        {currentlyFeaturedProduct.volume && (
-                          <span className="text-[10px] font-bold text-slate-700 bg-white border border-slate-200 px-2 py-0.5 rounded-md">
-                            {currentlyFeaturedProduct.volume}
-                          </span>
-                        )}
-                        {currentlyFeaturedProduct.isBestSeller && (
-                          <span className="text-[10px] font-bold text-amber-700 bg-amber-50 border border-amber-200/70 px-2 py-0.5 rounded-md">
-                            ★ Best Seller
-                          </span>
-                        )}
-                        {currentlyFeaturedProduct.stock !== undefined && (
-                          <span
-                            className={`text-[10px] font-bold px-2 py-0.5 rounded-md border ${
-                              currentlyFeaturedProduct.stock > 0
-                                ? 'text-slate-600 bg-white border-slate-200'
-                                : 'text-rose-700 bg-rose-50 border-rose-200'
-                            }`}
+                        {!spotlightProductId && <Check size={16} className="text-slate-900 shrink-0" />}
+                      </button>
+                      {filteredProducts.map((p) => {
+                        const selected =
+                          String(spotlightProductId) === String(p.id) ||
+                          (!!p._id && String(spotlightProductId) === String(p._id));
+                        return (
+                          <button
+                            key={p.id}
+                            type="button"
+                            role="option"
+                            aria-selected={selected}
+                            onClick={() => chooseSpotlight(p.id)}
+                            className={optionClass(selected)}
                           >
-                            {currentlyFeaturedProduct.stock > 0
-                              ? `${currentlyFeaturedProduct.stock} in stock`
-                              : 'Out of stock — customers cannot buy it'}
-                          </span>
-                        )}
-                      </div>
+                            <Thumb src={p.image} className="w-8 h-8 rounded-md" />
+                            <span className="flex-1 min-w-0 truncate text-slate-900">{p.name}</span>
+                            <span className="text-slate-500 shrink-0">{formatPrice(p.price)}</span>
+                            {selected && <Check size={16} className="text-slate-900 shrink-0" />}
+                          </button>
+                        );
+                      })}
+                      {filteredProducts.length === 0 && (
+                        <p className="px-3 py-6 text-center text-sm text-slate-500">No products found.</p>
+                      )}
                     </div>
-                  </div>
-                ) : (
-                  <div className="border border-dashed border-slate-200 rounded-2xl p-8 text-center text-xs text-slate-400 font-sans">
-                    No products in the store yet. Add a product first.
                   </div>
                 )}
               </div>
-            </div>
-          </Card>
+            </Field>
 
-          {/* 3. THIRD SECTION: About Section Combined Images (Side-by-Side in 1 Card) */}
-          <Card title="About Us Section Images" icon={Image}>
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-8 p-2 items-start">
-              
-              {/* Left Column: Main Editorial Image */}
-              <div className="space-y-4 border border-slate-100 bg-slate-50/40 p-4 rounded-2xl">
-                <div>
-                  <h3 className="text-xs font-bold text-slate-800">1. Main Editorial Cover Image</h3>
-                  <p className="text-[11px] text-slate-400 mt-0.5 font-sans">Large portrait editorial cover image displayed inside the About section.</p>
-                </div>
-
-                <div className="relative aspect-[4/3] bg-slate-50 border rounded-2xl overflow-hidden flex items-center justify-center border-slate-150 shadow-inner group">
-                  <img
-                    src={images.aboutMain}
-                    alt="About Main Preview"
-                    className="w-full h-full object-cover transition-transform duration-300 group-hover:scale-102"
-                    onError={(e) => {
-                      (e.target as any).src = 'https://placehold.co/800x600?text=About+Main+Image';
-                    }}
-                  />
-
-                  <label className="absolute bottom-3 right-3 bg-white/95 hover:bg-white text-slate-800 font-bold text-xs px-3.5 py-2.5 rounded-xl flex items-center gap-1.5 cursor-pointer shadow-md transition hover:scale-102 select-none border border-slate-100/50">
-                    <Upload size={13} className="text-slate-600" />
-                    <span>Upload Image</span>
-                    <input
-                      type="file"
-                      accept="image/*"
-                      onChange={(e) => {
-                        const file = e.target.files?.[0];
-                        if (file) handleImageUpload(file, 'aboutMain');
-                        e.target.value = '';
-                      }}
-                      className="hidden"
-                    />
-                  </label>
-
-                  {uploadingField === 'aboutMain' && (
-                    <div className="absolute inset-0 bg-slate-900/40 backdrop-blur-xs flex flex-col items-center justify-center text-white gap-2">
-                      <RefreshCw size={24} className="animate-spin text-white" />
-                      <span className="text-xs font-bold font-sans">Uploading Cover...</span>
-                    </div>
+            {currentlyFeaturedProduct ? (
+              <div className="flex items-center gap-4 p-3 border border-slate-200 rounded-lg">
+                <Thumb
+                  src={currentlyFeaturedProduct.image}
+                  alt={currentlyFeaturedProduct.name}
+                  className="w-20 h-20 rounded-lg"
+                />
+                <div className="min-w-0 space-y-1">
+                  <p className="text-sm font-medium text-slate-900 break-words">{currentlyFeaturedProduct.name}</p>
+                  <p className="text-sm text-slate-600">
+                    {formatPrice(currentlyFeaturedProduct.price)}
+                    {!!currentlyFeaturedProduct.oldPrice &&
+                      currentlyFeaturedProduct.oldPrice > currentlyFeaturedProduct.price && (
+                        <span className="ml-2 text-slate-500 line-through">
+                          {formatPrice(currentlyFeaturedProduct.oldPrice)}
+                        </span>
+                      )}
+                  </p>
+                  {currentlyFeaturedProduct.stock !== undefined && currentlyFeaturedProduct.stock <= 0 && (
+                    <StatusBadge status="Out of stock" label="Out of stock, customers cannot buy it" />
                   )}
                 </div>
-
-                <div className="space-y-1">
-                  <label className="block text-[11px] font-bold text-gray-700">Image URL Path</label>
-                  <input
-                    type="text"
-                    value={images.aboutMain}
-                    onChange={(e) => setImages({ ...images, aboutMain: e.target.value })}
-                    placeholder="Enter main about image URL..."
-                    className="w-full px-3.5 py-2.5 border border-gray-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-primary/20 focus:border-primary font-sans text-xs bg-white"
-                  />
-                </div>
               </div>
+            ) : (
+              <p className="text-sm text-slate-500">There are no products in the store yet.</p>
+            )}
+          </div>
+        </Card>
 
-              {/* Right Column: Secondary Overlapping Image */}
-              <div className="space-y-4 border border-slate-100 bg-slate-50/40 p-4 rounded-2xl">
-                <div>
-                  <h3 className="text-xs font-bold text-slate-800">2. Secondary Overlapping Image</h3>
-                  <p className="text-[11px] text-slate-400 mt-0.5 font-sans">Secondary overlapping overlay thumbnail at the bottom left of the About block.</p>
-                </div>
-
-                <div className="relative aspect-[4/3] bg-slate-50 border rounded-2xl overflow-hidden flex items-center justify-center border-slate-150 shadow-inner group">
-                  <img
-                    src={images.aboutSecondary}
-                    alt="About Secondary Preview"
-                    className="w-full h-full object-cover transition-transform duration-300 group-hover:scale-102"
-                    onError={(e) => {
-                      (e.target as any).src = 'https://placehold.co/800x600?text=About+Secondary+Image';
-                    }}
-                  />
-
-                  <label className="absolute bottom-3 right-3 bg-white/95 hover:bg-white text-slate-800 font-bold text-xs px-3.5 py-2.5 rounded-xl flex items-center gap-1.5 cursor-pointer shadow-md transition hover:scale-102 select-none border border-slate-100/50">
-                    <Upload size={13} className="text-slate-600" />
-                    <span>Upload Image</span>
-                    <input
-                      type="file"
-                      accept="image/*"
-                      onChange={(e) => {
-                        const file = e.target.files?.[0];
-                        if (file) handleImageUpload(file, 'aboutSecondary');
-                        e.target.value = '';
-                      }}
-                      className="hidden"
-                    />
-                  </label>
-
-                  {uploadingField === 'aboutSecondary' && (
-                    <div className="absolute inset-0 bg-slate-900/40 backdrop-blur-xs flex flex-col items-center justify-center text-white gap-2">
-                      <RefreshCw size={24} className="animate-spin text-white" />
-                      <span className="text-xs font-bold font-sans">Uploading Cover...</span>
-                    </div>
-                  )}
-                </div>
-
-                <div className="space-y-1">
-                  <label className="block text-[11px] font-bold text-gray-700">Image URL Path</label>
-                  <input
-                    type="text"
-                    value={images.aboutSecondary}
-                    onChange={(e) => setImages({ ...images, aboutSecondary: e.target.value })}
-                    placeholder="Enter secondary about image URL..."
-                    className="w-full px-3.5 py-2.5 border border-gray-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-primary/20 focus:border-primary font-sans text-xs bg-white"
-                  />
-                </div>
-              </div>
-
-            </div>
-          </Card>
-
-        </div>
+        <Card title="About section photos">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-5">
+            {ABOUT_PHOTOS.map(({ field, label, hint }) => (
+              <Field key={field} label={label} hint={hint}>
+                <ImageUpload
+                  label={label.toLowerCase()}
+                  value={images[field]}
+                  onFile={(file) => handleImageUpload(file, field)}
+                  uploading={uploadingField === field}
+                  shape="aspect-[4/3]"
+                  fit="object-cover"
+                />
+                <input
+                  type="text"
+                  aria-label={`${label} link`}
+                  value={images[field]}
+                  onChange={(e) => setImages((prev) => ({ ...prev, [field]: e.target.value }))}
+                  placeholder="Or paste a picture link"
+                  className="w-full mt-2"
+                />
+              </Field>
+            ))}
+          </div>
+        </Card>
       </div>
+
+      <SaveBar>
+        <Button onClick={handleSave} loading={saving} disabled={!!uploadingField}>
+          Save changes
+        </Button>
+      </SaveBar>
     </AdminLayout>
   );
 };

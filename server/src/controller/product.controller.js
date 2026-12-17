@@ -1,3 +1,4 @@
+const { containsText } = require('../util/search.util');
 const Product = require('../models/product.model');
 const Category = require('../models/category.model');
 const mongoose = require('mongoose');
@@ -16,7 +17,7 @@ const getAllProducts = async (req, res) => {
 
     let query = { status: 'active' };
     if (search) {
-      query.name = { $regex: search, $options: 'i' };
+      query.name = containsText(search);
     }
     if (category && category !== 'all') {
       if (mongoose.Types.ObjectId.isValid(category)) {
@@ -268,7 +269,7 @@ const getAllProductsAdmin = async (req, res) => {
 
     let query = {};
     if (search) {
-      query.name = { $regex: search, $options: 'i' };
+      query.name = containsText(search);
     }
     if (category && category !== 'all') {
       if (mongoose.Types.ObjectId.isValid(category)) {

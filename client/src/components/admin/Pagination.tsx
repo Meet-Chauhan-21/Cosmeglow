@@ -1,148 +1,104 @@
 import React from 'react';
-import Button from './Button';
+import { ChevronLeft, ChevronRight } from 'lucide-react';
+import IconButton from './IconButton';
 import Select from './Select';
 
 interface PaginationProps {
   currentPage: number;
-  totalPages: number;
   totalRecords: number;
   recordsPerPage: number;
   onPageChange: (page: number) => void;
   onRecordsPerPageChange?: (limit: number) => void;
-  indexOfFirstRecord: number;
-  indexOfLastRecord: number;
 }
+
+const PAGE_SIZES = [10, 15, 25, 50, 100];
+
+/** 1 … 4 5 6 … 12 */
+const getPageNumbers = (currentPage: number, totalPages: number) => {
+  if (totalPages <= 7) return Array.from({ length: totalPages }, (_, i) => i + 1);
+
+  let start = Math.max(2, currentPage - 1);
+  let end = Math.min(totalPages - 1, currentPage + 1);
+  if (currentPage <= 3) end = 4;
+  else if (currentPage >= totalPages - 2) start = totalPages - 3;
+
+  const pages: (number | '…')[] = [1];
+  if (start > 2) pages.push('…');
+  for (let i = start; i <= end; i++) pages.push(i);
+  if (end < totalPages - 1) pages.push('…');
+  pages.push(totalPages);
+  return pages;
+};
 
 export const Pagination: React.FC<PaginationProps> = ({
   currentPage,
-  totalPages,
   totalRecords,
   recordsPerPage,
   onPageChange,
   onRecordsPerPageChange,
-  indexOfFirstRecord,
-  indexOfLastRecord,
 }) => {
   if (totalRecords === 0) return null;
 
-  // Helper function to build compact page list with ellipsis like production apps
-  const getPageNumbers = () => {
-    const pages: (number | string)[] = [];
-
-    if (totalPages <= 7) {
-      for (let i = 1; i <= totalPages; i++) pages.push(i);
-    } else {
-      pages.push(1);
-
-      let start = Math.max(2, currentPage - 1);
-      let end = Math.min(totalPages - 1, currentPage + 1);
-
-      if (currentPage <= 3) {
-        end = 4;
-      } else if (currentPage >= totalPages - 2) {
-        start = totalPages - 3;
-      }
-
-      if (start > 2) {
-        pages.push('...');
-      }
-
-      for (let i = start; i <= end; i++) {
-        pages.push(i);
-      }
-
-      if (end < totalPages - 1) {
-        pages.push('...');
-      }
-
-      pages.push(totalPages);
-    }
-
-    return pages;
-  };
-
-  const pages = getPageNumbers();
+  const totalPages = Math.max(1, Math.ceil(totalRecords / recordsPerPage));
+  const first = (currentPage - 1) * recordsPerPage + 1;
+  const last = Math.min(currentPage * recordsPerPage, totalRecords);
 
   return (
-    <div className="flex flex-col sm:flex-row items-center justify-between gap-4 mt-6 pt-4 border-t border-slate-100 font-sans">
-      {/* Records Info */}
-      <div className="text-xs sm:text-sm text-slate-500">
-        Showing <span className="font-semibold text-slate-900">{indexOfFirstRecord}</span> to{' '}
-        <span className="font-semibold text-slate-900">
-          {Math.min(indexOfLastRecord, totalRecords)}
-        </span>{' '}
-        of <span className="font-semibold text-slate-900">{totalRecords}</span> records
-      </div>
-
-      {/* Page Actions */}
-      <div className="flex flex-wrap items-center gap-4">
-        <div className="flex items-center gap-1.5">
-          <Button
-            variant="secondary"
-            size="sm"
-            onClick={() => onPageChange(Math.max(currentPage - 1, 1))}
-            disabled={currentPage === 1}
-          >
-            Previous
-          </Button>
-
-          <div className="flex items-center gap-1">
-            {pages.map((p, idx) => {
-              if (typeof p === 'string') {
-                return (
-                  <span key={`ellipsis-${idx}`} className="px-1 text-xs text-slate-400 font-semibold select-none">
-                    ...
-                  </span>
-                );
-              }
-              return (
-                <button
-                  key={p}
-                  onClick={() => onPageChange(p)}
-                  className={`w-8 h-8 text-xs font-semibold rounded-lg flex items-center justify-center transition-all cursor-pointer ${
-                    currentPage === p
-                      ? 'bg-slate-950 text-white shadow-2xs font-bold'
-                      : 'bg-slate-50 text-slate-650 hover:bg-slate-100 border border-slate-100'
-                  }`}
-                >
-                  {p}
-                </button>
-              );
-            })}
-          </div>
-
-          <Button
-            variant="secondary"
-            size="sm"
-            onClick={() => onPageChange(Math.min(currentPage + 1, totalPages))}
-            disabled={currentPage === totalPages}
-          >
-            Next
-          </Button>
-        </div>
-
-        {/* Limit Selector */}
+    <div className="flex flex-wrap items-center justify-between gap-3 px-4 sm:px-5 py-3 border-t border-slate-100 text-xs text-slate-500">
+      <div className="flex items-center gap-3">
+        <span>
+          {first}–{last} of {totalRecords}
+        </span>
         {onRecordsPerPageChange && (
-          <div className="flex items-center gap-2">
-            <span className="text-xs text-slate-500 whitespace-nowrap">Show:</span>
-            <div className="w-16 text-left">
-              <Select
-                value={String(recordsPerPage)}
-                placement="top"
-                onChange={(val) => {
-                  onRecordsPerPageChange(Number(val));
-                  onPageChange(1);
-                }}
-                hClass="h-8 px-2"
-                options={[10, 15, 25, 50, 100, 250, 500, 1000, 2500, 5000].map((limit) => ({
-                  value: String(limit),
-                  label: String(limit),
-                }))}
-              />
-            </div>
-          </div>
+          <Select
+            value={String(recordsPerPage)}
+            className="w-28"
+            hClass="h-8 pointer-coarse:h-10"
+            ariaLabel="Rows per page"
+            onChange={(val) => {
+              onRecordsPerPageChange(Number(val));
+              onPageChange(1);
+            }}
+            options={PAGE_SIZES.map((size) => ({ value: String(size), label: `${size} / page` }))}
+          />
         )}
       </div>
+
+      {totalPages > 1 && (
+        <nav className="flex items-center gap-1" aria-label="Pages">
+          <IconButton
+            icon={ChevronLeft}
+            label="Previous page"
+            onClick={() => onPageChange(currentPage - 1)}
+            disabled={currentPage <= 1}
+          />
+          {getPageNumbers(currentPage, totalPages).map((page, i) =>
+            page === '…' ? (
+              <span key={`gap-${i}`} className="w-6 text-center">
+                …
+              </span>
+            ) : (
+              <button
+                key={page}
+                type="button"
+                onClick={() => onPageChange(page)}
+                aria-current={page === currentPage ? 'page' : undefined}
+                className={`min-w-8 h-8 px-2 pointer-coarse:min-w-10 pointer-coarse:h-10 rounded-lg font-medium transition-colors cursor-pointer ${
+                  page === currentPage ? 'bg-slate-900 text-white' : 'text-slate-600 hover:bg-slate-100'
+                }`}
+              >
+                {page}
+              </button>
+            )
+          )}
+          <IconButton
+            icon={ChevronRight}
+            label="Next page"
+            onClick={() => onPageChange(currentPage + 1)}
+            disabled={currentPage >= totalPages}
+          />
+        </nav>
+      )}
     </div>
   );
 };

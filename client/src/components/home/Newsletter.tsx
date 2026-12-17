@@ -7,6 +7,7 @@ import { toast } from 'sonner';
 import { Container } from '../layout/Container';
 import { useStore } from '../../context/StoreContext';
 import { API_BASE_URL } from '../../config';
+import RequiredMark from '../common/RequiredMark';
 
 export const Newsletter: React.FC = () => {
   const { settings } = useStore();
@@ -193,7 +194,7 @@ export const Newsletter: React.FC = () => {
             <form onSubmit={formik.handleSubmit} className="space-y-6">
               <div className="space-y-1">
                 <label className="block text-xs font-bold text-slate-450 uppercase tracking-wider">
-                  Full Name
+                  Full Name <RequiredMark />
                 </label>
                 <input
                   type="text"
@@ -212,7 +213,7 @@ export const Newsletter: React.FC = () => {
 
               <div className="space-y-1">
                 <label className="block text-xs font-bold text-slate-450 uppercase tracking-wider">
-                  Email Address
+                  Email Address <RequiredMark />
                 </label>
                 <input
                   type="email"
@@ -231,7 +232,7 @@ export const Newsletter: React.FC = () => {
 
               <div className="space-y-1">
                 <label className="block text-xs font-bold text-slate-450 uppercase tracking-wider">
-                  Message
+                  Message <RequiredMark />
                 </label>
                 <textarea
                   name="message"

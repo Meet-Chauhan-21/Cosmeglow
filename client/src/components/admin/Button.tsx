@@ -1,25 +1,16 @@
 import React from 'react';
 import type { LucideIcon } from 'lucide-react';
+import { Loader2 } from 'lucide-react';
+import { buttonClass, type ButtonSize, type ButtonVariant } from './buttonStyles';
 
 interface ButtonProps extends React.ButtonHTMLAttributes<HTMLButtonElement> {
-  variant?: 'primary' | 'secondary' | 'danger' | 'ghost';
-  size?: 'sm' | 'md' | 'lg';
+  variant?: ButtonVariant;
+  size?: ButtonSize;
   icon?: LucideIcon;
   iconPosition?: 'left' | 'right';
+  /** Shows a spinner and blocks clicks */
+  loading?: boolean;
 }
-
-const variantClasses = {
-  primary: 'bg-slate-950 hover:bg-slate-800 text-white shadow-[0_1px_2px_rgba(0,0,0,0.06)] border border-slate-950',
-  secondary: 'bg-white hover:bg-slate-50 text-slate-700 border border-slate-250/70 shadow-2xs',
-  danger: 'bg-rose-600 hover:bg-rose-700 text-white shadow-xs border border-rose-650',
-  ghost: 'hover:bg-slate-50 border border-transparent hover:border-slate-200/60 text-slate-600 hover:text-slate-900',
-};
-
-const sizeClasses = {
-  sm: 'px-3 py-1.5 text-xs',
-  md: 'px-4.5 py-2 text-sm',
-  lg: 'px-5.5 py-2.5 text-base',
-};
 
 export const Button: React.FC<ButtonProps> = ({
   children,
@@ -27,17 +18,29 @@ export const Button: React.FC<ButtonProps> = ({
   size = 'md',
   icon: Icon,
   iconPosition = 'left',
+  loading = false,
+  disabled,
+  type = 'button',
   className = '',
   ...props
 }) => {
+  const iconSize = size === 'sm' ? 14 : 16;
+  const icon = loading ? (
+    <Loader2 size={iconSize} className="animate-spin shrink-0" />
+  ) : (
+    Icon && <Icon size={iconSize} className="shrink-0" />
+  );
+
   return (
     <button
-      className={`inline-flex items-center gap-1.5 font-semibold rounded-xl transition-all duration-150 cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed ${variantClasses[variant]} ${sizeClasses[size]} ${className}`}
+      type={type}
+      disabled={disabled || loading}
+      className={`${buttonClass(variant, size)} ${className}`}
       {...props}
     >
-      {Icon && iconPosition === 'left' && <Icon size={16} />}
+      {iconPosition === 'left' && icon}
       {children}
-      {Icon && iconPosition === 'right' && <Icon size={16} />}
+      {iconPosition === 'right' && icon}
     </button>
   );
 };

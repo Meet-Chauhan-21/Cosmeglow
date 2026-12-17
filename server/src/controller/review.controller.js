@@ -32,9 +32,12 @@ const toPublicReview = (r) => {
   };
 };
 
+const MAX_REVIEWS_PER_PAGE = 50;
+
 /**
- * GET /api/products/:id/reviews
- * Public – fetch all reviews for a product with aggregated stats
+ * GET /api/products/:id/reviews?limit=10&skip=0
+ * Public – a product's reviews (newest first) with stats over ALL its reviews.
+ * Without `limit` every review is returned.
  */
 const getProductReviews = async (req, res) => {
   try {
@@ -49,20 +52,33 @@ const getProductReviews = async (req, res) => {
       });
     }
 
-    const rawReviews = await Review.find({ productId })
+    const limit = Math.min(Math.max(parseInt(req.query.limit, 10) || 0, 0), MAX_REVIEWS_PER_PAGE);
+    const skip = Math.max(parseInt(req.query.skip, 10) || 0, 0);
+
+    // `_id` breaks ties between reviews saved at the same moment, so pages never overlap
+    const query = Review.find({ productId })
       .populate('userId', 'avatar')
-      .sort({ createdAt: -1 })
-      .lean();
+      .sort({ createdAt: -1, _id: -1 })
+      .skip(skip);
+    if (limit) query.limit(limit);
+
+    const [rawReviews, ratingGroups] = await Promise.all([
+      query.lean(),
+      Review.aggregate([
+        { $match: { productId: new mongoose.Types.ObjectId(productId) } },
+        { $group: { _id: '$rating', count: { $sum: 1 } } }
+      ])
+    ]);
     const reviews = rawReviews.map(toPublicReview);
 
-    const totalReviews = reviews.length;
-
     const ratingCounts = { 1: 0, 2: 0, 3: 0, 4: 0, 5: 0 };
+    let totalReviews = 0;
     let ratingSum = 0;
 
-    reviews.forEach((r) => {
-      ratingCounts[r.rating] = (ratingCounts[r.rating] || 0) + 1;
-      ratingSum += r.rating;
+    ratingGroups.forEach(({ _id: rating, count }) => {
+      ratingCounts[rating] = count;
+      totalReviews += count;
+      ratingSum += rating * count;
     });
 
     const averageRating = totalReviews > 0 ? +(ratingSum / totalReviews).toFixed(1) : 0;
@@ -205,11 +221,12 @@ const deleteReview = async (req, res) => {
  */
 const getRecentReviews = async (req, res) => {
   try {
-    const rawReviews = await Review.find()
-      .populate('productId', 'name image category')
+    // The homepage shows only the newest three, and only reviews with a text
+    const rawReviews = await Review.find({ content: { $nin: ['', null] } })
+      .populate('productId', 'name')
       .populate('userId', 'avatar')
       .sort({ createdAt: -1 })
-      .limit(12)
+      .limit(3)
       .lean();
 
     return res.status(200).json({

@@ -18,6 +18,7 @@ import WhatsAppButton from '../components/layout/WhatsAppButton';
 import UserAvatar from '../components/common/UserAvatar';
 import { compressImage } from '../util/image.util';
 import { drawInvoiceLogo, loadInvoiceLogo } from '../util/invoice.util';
+import RequiredMark from '../components/common/RequiredMark';
 
 // Validation Schemas
 const profileSchema = Yup.object().shape({
@@ -680,7 +681,7 @@ export const Profile: React.FC = () => {
                       <div className="space-y-1.5">
                         <label className="text-xs font-semibold text-dark/70 font-display flex items-center gap-1.5">
                           <UserIcon size={12} className="text-gray-400" />
-                          <span>Full Name</span>
+                          <span>Full Name <RequiredMark /></span>
                         </label>
                         <input
                           type="text"
@@ -705,7 +706,7 @@ export const Profile: React.FC = () => {
                       <div className="space-y-1.5">
                         <label className="text-xs font-semibold text-dark/70 font-display flex items-center gap-1.5">
                           <Phone size={12} className="text-gray-400" />
-                          <span>Contact Phone</span>
+                          <span>Contact Phone <RequiredMark /></span>
                         </label>
                         <input
                           type="text"
@@ -737,7 +738,7 @@ export const Profile: React.FC = () => {
                     <div className="space-y-1.5 max-w-sm">
                       <label className="text-xs font-semibold text-dark/70 font-display flex items-center gap-1.5">
                         <Mail size={12} className="text-gray-400" />
-                        <span>Email Address</span>
+                        <span>Email Address <RequiredMark /></span>
                       </label>
                       <input
                         type="email"
@@ -813,7 +814,7 @@ export const Profile: React.FC = () => {
 
                           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                             <div className="space-y-1">
-                              <label className="text-[11px] font-semibold text-gray-600">New Password</label>
+                              <label className="text-[11px] font-semibold text-gray-600">New Password <RequiredMark /></label>
                               <input
                                 type="password"
                                 value={newPassword}
@@ -824,7 +825,7 @@ export const Profile: React.FC = () => {
                             </div>
 
                             <div className="space-y-1">
-                              <label className="text-[11px] font-semibold text-gray-600">Confirm New Password</label>
+                              <label className="text-[11px] font-semibold text-gray-600">Confirm New Password <RequiredMark /></label>
                               <input
                                 type="password"
                                 value={confirmNewPassword}
@@ -892,7 +893,7 @@ export const Profile: React.FC = () => {
                           const orderStatus = String(ord.status || '').toLowerCase();
                           const deliveryStatus = String(ord.deliveryStatus || '').toLowerCase();
                           
-                          if (orderStatus === 'delivered' || deliveryStatus.includes('delivered')) return 3;
+                          if (orderStatus === 'delivered' || /^delivered\b/.test(deliveryStatus)) return 3;
                           if (deliveryStatus.includes('out for delivery') || deliveryStatus.includes('out_for_delivery') || deliveryStatus.includes('transit') || deliveryStatus.includes('shipped') || orderStatus === 'shipped') return 2;
                           if (ord.shipmentCreated || ord.awbCode || ord.pickupScheduled || orderStatus === 'confirmed' || orderStatus === 'processing') return 1;
                           return 0;
@@ -1272,7 +1273,7 @@ export const Profile: React.FC = () => {
                       <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                         {/* Recipient Name */}
                         <div className="space-y-1.5">
-                          <label className="text-xs font-semibold text-dark/70 font-display">Recipient Name *</label>
+                          <label className="text-xs font-semibold text-dark/70 font-display">Recipient Name <RequiredMark /></label>
                           <input
                             type="text"
                             name="name"
@@ -1295,7 +1296,7 @@ export const Profile: React.FC = () => {
 
                         {/* Recipient Contact Phone */}
                         <div className="space-y-1.5">
-                          <label className="text-xs font-semibold text-dark/70 font-display">Recipient Contact Phone *</label>
+                          <label className="text-xs font-semibold text-dark/70 font-display">Recipient Contact Phone <RequiredMark /></label>
                           <input
                             type="text"
                             name="phone"
@@ -1325,7 +1326,7 @@ export const Profile: React.FC = () => {
 
                       {/* Street Address */}
                       <div className="space-y-1.5">
-                        <label className="text-xs font-semibold text-dark/70 font-display">Street Address (House No, Building, Area) *</label>
+                        <label className="text-xs font-semibold text-dark/70 font-display">Street Address (House No, Building, Area) <RequiredMark /></label>
                         <input
                           type="text"
                           name="street"
@@ -1391,7 +1392,7 @@ export const Profile: React.FC = () => {
                       <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                         {/* ZIP */}
                         <div className="space-y-1.5">
-                          <label className="text-xs font-semibold text-dark/70 font-display">ZIP / Postal Code *</label>
+                          <label className="text-xs font-semibold text-dark/70 font-display">ZIP / Postal Code <RequiredMark /></label>
                           <input
                             type="text"
                             name="zip"

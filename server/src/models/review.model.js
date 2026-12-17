@@ -45,6 +45,8 @@ const reviewSchema = new mongoose.Schema(
 
 // Compound index to prevent duplicate reviews per user per product
 reviewSchema.index({ productId: 1, userId: 1 }, { unique: true });
+// Newest reviews on the homepage
+reviewSchema.index({ createdAt: -1 });
 
 const Review = mongoose.models.Review || mongoose.model('Review', reviewSchema);
 module.exports = Review;

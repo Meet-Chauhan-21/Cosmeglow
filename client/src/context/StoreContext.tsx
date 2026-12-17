@@ -177,7 +177,9 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       const response = await fetch(`${API_BASE_URL}/categories`);
       if (response.ok) {
         const data = await response.json();
-        setCategories(data);
+        const loaded: Category[] = Array.isArray(data) ? data : [];
+        // Every search and filter reads these two texts
+        setCategories(loaded.map((c) => ({ ...c, name: c.name || '', slug: c.slug || '' })));
       }
     } catch (err) {
       console.error('Error refreshing categories:', err);

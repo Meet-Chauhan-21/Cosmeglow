@@ -1,198 +1,146 @@
 import React, { useState, useEffect } from 'react';
-import { Search, Filter, Plus, Edit, Trash2, Copy, Package } from 'lucide-react';
+import { Plus, Pencil, Trash2, Copy, Minus } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import { toast } from 'sonner';
 import AdminLayout from '../../components/admin/AdminLayout';
 import Card from '../../components/admin/Card';
+import Thumb from '../../components/admin/Thumb';
 import Button from '../../components/admin/Button';
+import IconButton from '../../components/admin/IconButton';
+import StatsCard, { StatsGrid } from '../../components/admin/StatsCard';
 import StatusBadge from '../../components/admin/StatusBadge';
 import DataTable from '../../components/admin/DataTable';
 import Pagination from '../../components/admin/Pagination';
-import { useAuth } from '../../context/AuthContext';
-import { API_BASE_URL } from '../../config';
+import ListToolbar from '../../components/admin/ListToolbar';
+import SearchInput from '../../components/admin/SearchInput';
 import Select from '../../components/admin/Select';
+import Modal from '../../components/admin/Modal';
+import ConfirmDialog from '../../components/admin/ConfirmDialog';
+import { useAuth } from '../../context/AuthContext';
+import { API_BASE_URL, LOW_STOCK_LIMIT } from '../../config';
+import { fetchAdminProducts, categoryName } from '../../services/adminProducts';
+import type { AdminProduct } from '../../services/adminProducts';
+import { formatPrice } from '../../util/format.util';
 
 const ProductsList: React.FC = () => {
   const navigate = useNavigate();
+  const { accessToken } = useAuth();
   const [loading, setLoading] = useState(true);
-  const [products, setProducts] = useState<any[]>([]);
+  const [products, setProducts] = useState<AdminProduct[]>([]);
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedCategory, setSelectedCategory] = useState('all');
-
-  // Pagination States
   const [currentPage, setCurrentPage] = useState(1);
   const [recordsPerPage, setRecordsPerPage] = useState(15);
 
-  // Delete Modal States
-  const [deleteModalOpen, setDeleteModalOpen] = useState(false);
-  const [itemToDelete, setItemToDelete] = useState<string | null>(null);
-
-  // Copy Modal States
-  const [copyModalOpen, setCopyModalOpen] = useState(false);
-  const [itemToCopy, setItemToCopy] = useState<string | null>(null);
-
-  // Quick Stock Edit Modal States
-  const [stockModalOpen, setStockModalOpen] = useState(false);
-  const [productToStock, setProductToStock] = useState<any | null>(null);
-  const [newStockValue, setNewStockValue] = useState<string>('0');
-  const [stockUpdating, setStockUpdating] = useState(false);
-
-  const handleStockEditTrigger = (product: any) => {
-    setProductToStock(product);
-    setNewStockValue(String(product.stock ?? 0));
-    setStockModalOpen(true);
-  };
-
-  const confirmQuickStockUpdate = async () => {
-    if (!productToStock) return;
-    const num = parseInt(newStockValue, 10);
-    if (Number.isNaN(num) || num < 0) {
-      toast.error('Please enter a valid non-negative integer for stock.');
-      return;
-    }
-
-    const targetId = productToStock._id || productToStock.id;
-    if (!targetId) {
-      toast.error('Product ID missing. Cannot update stock.');
-      return;
-    }
-
-    setStockUpdating(true);
-    try {
-      const response = await fetch(`${API_BASE_URL}/admin/products/${targetId}/stock`, {
-        method: 'PATCH',
-        headers: {
-          'Authorization': `Bearer ${accessToken}`,
-          'Content-Type': 'application/json'
-        },
-        body: JSON.stringify({ stock: num })
-      });
-
-      const data = await response.json();
-      if (response.ok) {
-        toast.success(data.message || 'Stock updated successfully');
-        setProducts(prev =>
-          prev.map(p => ((p._id === targetId || p.id === targetId) ? { ...p, stock: num } : p))
-        );
-        setStockModalOpen(false);
-        setProductToStock(null);
-      } else {
-        toast.error(data.message || 'Failed to update stock');
-      }
-    } catch (err) {
-      console.error('Quick stock update error:', err);
-      toast.error('Failed to update product stock');
-    } finally {
-      setStockUpdating(false);
-    }
-  };
-
-  const { accessToken } = useAuth();
+  const [productToDelete, setProductToDelete] = useState<AdminProduct | null>(null);
+  const [productToCopy, setProductToCopy] = useState<AdminProduct | null>(null);
+  const [productToStock, setProductToStock] = useState<AdminProduct | null>(null);
+  const [newStock, setNewStock] = useState('0');
+  const [saving, setSaving] = useState(false);
 
   useEffect(() => {
-    const fetchProducts = async () => {
-      if (!accessToken) return;
-
-      try {
-        const response = await fetch(`${API_BASE_URL}/admin/products`, {
-          headers: { 'Authorization': `Bearer ${accessToken}` }
-        });
-
-        if (response.ok) {
-          const data = await response.json();
-          setProducts(data.products);
-        }
-      } catch (error) {
+    if (!accessToken) return;
+    let cancelled = false;
+    fetchAdminProducts(accessToken)
+      .then((all) => !cancelled && setProducts(all))
+      .catch((error) => {
         console.error('Error fetching products:', error);
-      } finally {
-        setLoading(false);
-      }
+        if (!cancelled) toast.error('Failed to load products');
+      })
+      .finally(() => !cancelled && setLoading(false));
+    return () => {
+      cancelled = true;
     };
-
-    fetchProducts();
   }, [accessToken]);
 
-  const handleDeleteTrigger = (productId: string) => {
-    setItemToDelete(productId);
-    setDeleteModalOpen(true);
-  };
-
-  const handleCopyTrigger = (productId: string) => {
-    setItemToCopy(productId);
-    setCopyModalOpen(true);
-  };
-
-  const confirmCopyProduct = async (productId: string) => {
+  /** Calls the API and shows its message; returns the answer, or null when it failed. */
+  const request = async (path: string, options: RequestInit, failMessage: string) => {
+    setSaving(true);
     try {
-      const response = await fetch(`${API_BASE_URL}/admin/products/${productId}/copy`, {
-        method: 'POST',
-        headers: {
-          'Authorization': `Bearer ${accessToken}`,
-          'Content-Type': 'application/json'
-        }
+      const response = await fetch(`${API_BASE_URL}/admin/products/${path}`, {
+        ...options,
+        headers: { Authorization: `Bearer ${accessToken}`, 'Content-Type': 'application/json' },
       });
-      const data = await response.json();
-      if (response.ok) {
-        toast.success(data.message || 'Product duplicated successfully');
-        // Prepend the new copy to the top of list
-        setProducts([data.product, ...products]);
-      } else {
-        toast.error(data.message || 'Failed to duplicate product');
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) {
+        toast.error(data.message || failMessage);
+        return null;
       }
+      return data;
     } catch (error) {
-      console.error('Error duplicating product:', error);
-      toast.error('Failed to duplicate product');
+      console.error(failMessage, error);
+      toast.error(failMessage);
+      return null;
+    } finally {
+      setSaving(false);
     }
   };
 
-  const confirmDeleteProduct = async (productId: string) => {
-    try {
-      const response = await fetch(`${API_BASE_URL}/admin/products/${productId}`, {
-        method: 'DELETE',
-        headers: { 'Authorization': `Bearer ${accessToken}` }
-      });
-
-      if (response.ok) {
-        toast.success('Product deleted successfully');
-        setProducts(products.filter(p => p._id !== productId));
-      } else {
-        toast.error('Failed to delete product');
-      }
-    } catch (error) {
-      console.error('Error deleting product:', error);
-      toast.error('Failed to delete product');
+  const saveStock = async () => {
+    if (!productToStock) return;
+    const stock = Number(newStock);
+    if (newStock.trim() === '' || !Number.isInteger(stock) || stock < 0) {
+      toast.error('Stock must be 0 or a whole number above it.');
+      return;
     }
+    const { _id } = productToStock;
+    const data = await request(
+      `${_id}/stock`,
+      { method: 'PATCH', body: JSON.stringify({ stock }) },
+      'Failed to update stock'
+    );
+    if (!data) return;
+    toast.success(data.message || 'Stock updated');
+    setProducts((prev) => prev.map((p) => (p._id === _id ? { ...p, stock } : p)));
+    setProductToStock(null);
   };
 
-  const filteredProducts = products.filter((product) => {
-    const matchesSearch = product.name.toLowerCase().includes(searchQuery.toLowerCase());
-    const catName = typeof product.category === 'object' && product.category
-      ? product.category.name
-      : (product.category || '');
-    const matchesCategory = selectedCategory === 'all' || catName === selectedCategory;
-    return matchesSearch && matchesCategory;
-  });
+  const copyProduct = async () => {
+    if (!productToCopy) return;
+    const data = await request(`${productToCopy._id}/copy`, { method: 'POST' }, 'Failed to copy product');
+    if (data) {
+      toast.success(data.message || 'Product copied');
+      setProducts((prev) => [data.product, ...prev]);
+    }
+    setProductToCopy(null);
+  };
 
-  // Pagination Calculations
-  const indexOfLastRecord = currentPage * recordsPerPage;
-  const indexOfFirstRecord = indexOfLastRecord - recordsPerPage;
-  const currentRecords = filteredProducts.slice(indexOfFirstRecord, indexOfLastRecord);
-  const totalPages = Math.ceil(filteredProducts.length / recordsPerPage);
+  const deleteProduct = async () => {
+    if (!productToDelete) return;
+    const { _id } = productToDelete;
+    if (await request(_id, { method: 'DELETE' }, 'Failed to delete product')) {
+      toast.success('Product deleted');
+      setProducts((prev) => prev.filter((p) => p._id !== _id));
+    }
+    setProductToDelete(null);
+  };
+
+  const query = searchQuery.trim().toLowerCase();
+  const filteredProducts = products.filter(
+    (product) =>
+      (selectedCategory === 'all' || categoryName(product) === selectedCategory) &&
+      (product.name.toLowerCase().includes(query) || product.sku?.toLowerCase().includes(query))
+  );
+
+  // Deleting the last rows of the last page steps back to a page that has rows
+  const lastPage = Math.max(1, Math.ceil(filteredProducts.length / recordsPerPage));
+  const page = Math.min(currentPage, lastPage);
+  const visibleProducts = filteredProducts.slice((page - 1) * recordsPerPage, page * recordsPerPage);
+
+  const categories = [...new Set(products.map(categoryName))].filter(Boolean).sort();
+  const outOfStock = products.filter((p) => !p.stock).length;
+  const lowStock = products.filter((p) => p.stock && p.stock <= LOW_STOCK_LIMIT).length;
 
   const columns = [
     {
       key: 'product',
       header: 'Product',
-      render: (item: any) => (
-        <div className="flex items-center gap-4">
-          <img
-            src={item.image}
-            alt={item.name}
-            className="w-14 h-14 object-cover rounded-xl border border-gray-100 shadow-3xs"
-          />
-          <div>
-            <p className="font-semibold text-gray-900">{item.name}</p>
-            <p className="inline-block font-mono text-[9px] bg-indigo-50 text-indigo-750 border border-indigo-150 px-1.5 py-0.5 rounded-md mt-1">{item.sku || 'NO SKU'}</p>
+      render: (item: AdminProduct) => (
+        <div className="flex items-center gap-3 min-w-52">
+          <Thumb src={item.image} />
+          <div className="min-w-0">
+            <p className="font-medium text-slate-900">{item.name}</p>
+            <p className="text-xs text-slate-500">{item.sku || 'No SKU'}</p>
           </div>
         </div>
       ),
@@ -200,390 +148,184 @@ const ProductsList: React.FC = () => {
     {
       key: 'category',
       header: 'Category',
-      render: (item: any) => {
-        const catName = typeof item.category === 'object' && item.category
-          ? item.category.name
-          : (item.category || '');
-        return (
-          <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-indigo-50 text-indigo-700 border border-indigo-200 uppercase tracking-wide">
-            {catName || 'General'}
-          </span>
-        );
-      }
+      render: (item: AdminProduct) => <span className="whitespace-nowrap">{categoryName(item) || '—'}</span>,
     },
     {
       key: 'price',
       header: 'Price',
-      render: (item: any) => (
-        <span className="inline-flex items-center px-2.5 py-1 rounded-lg text-xs font-bold bg-purple-50 text-purple-750 border border-purple-100 shadow-3xs">
-          ₹{item.price.toFixed(2)}
-        </span>
-      ),
+      render: (item: AdminProduct) => formatPrice(item.price),
     },
     {
       key: 'stock',
       header: 'Stock',
-      render: (item: any) => (
-        <button
-          type="button"
-          onClick={(e) => {
-            e.stopPropagation();
-            handleStockEditTrigger(item);
-          }}
-          title="Click to quick edit stock"
-          className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-bold uppercase tracking-wider border cursor-pointer hover:scale-105 transition-transform ${
-            (item.stock ?? 0) === 0
-              ? 'bg-rose-50 text-rose-700 border-rose-200'
-              : (item.stock ?? 0) <= 10
-                ? 'bg-amber-50 text-amber-700 border-amber-200'
-                : 'bg-emerald-50 text-emerald-700 border-emerald-250'
-          }`}
-        >
-          <Package size={11} />
-          <span>{item.stock ?? 0} Left</span>
-        </button>
-      ),
+      render: (item: AdminProduct) => {
+        const stock = item.stock ?? 0;
+        return (
+          <button
+            type="button"
+            title="Change stock"
+            aria-label={`Change stock of ${item.name}, now ${stock}`}
+            onClick={(e) => {
+              e.stopPropagation();
+              setNewStock(String(stock));
+              setProductToStock(item);
+            }}
+            className={`inline-flex items-center gap-1.5 -mx-2 px-2 h-8 pointer-coarse:h-10 rounded-lg whitespace-nowrap hover:bg-slate-100 cursor-pointer ${
+              stock === 0 ? 'text-red-600' : stock <= LOW_STOCK_LIMIT ? 'text-amber-700' : 'text-slate-700'
+            }`}
+          >
+            {stock === 0 ? 'Out of stock' : `${stock} left`}
+            <Pencil size={12} className="text-slate-400" />
+          </button>
+        );
+      },
     },
     {
       key: 'status',
       header: 'Status',
-      render: (item: any) => <StatusBadge status={item.status} />,
+      render: (item: AdminProduct) => <StatusBadge status={item.status} />,
     },
     {
       key: 'actions',
       header: '',
-      className: 'text-right',
-      render: (item: any) => (
-        <div className="flex items-center justify-end gap-2">
-          <Button
-            variant="ghost"
-            size="sm"
-            icon={Package}
-            className="!text-amber-600 hover:!text-amber-800 hover:!bg-amber-50"
-            onClick={(e) => {
-              e.stopPropagation();
-              handleStockEditTrigger(item);
-            }}
-            title="Quick Edit Stock"
+      render: (item: AdminProduct) => (
+        <div className="flex items-center justify-end" onClick={(e) => e.stopPropagation()}>
+          <IconButton
+            icon={Pencil}
+            label="Edit product"
+            onClick={() => navigate(`/admin/products/${item._id}/edit`)}
           />
-          <Button
-            variant="ghost"
-            size="sm"
-            icon={Copy}
-            className="!text-blue-600 hover:!text-blue-800 hover:!bg-blue-50"
-            onClick={(e) => {
-              e.stopPropagation();
-              handleCopyTrigger(item._id);
-            }}
-            title="Duplicate Product"
-          />
-          <Button 
-            variant="ghost" 
-            size="sm" 
-            icon={Edit} 
-            onClick={(e) => {
-              e.stopPropagation();
-              navigate(`/admin/products/${item._id}/edit`);
-            }} 
-          />
-          <Button
-            variant="ghost"
-            size="sm"
-            icon={Trash2}
-            className="!text-rose-600 hover:!text-rose-750 hover:!bg-rose-50"
-            onClick={(e) => {
-              e.stopPropagation();
-              handleDeleteTrigger(item._id);
-            }}
-          />
+          <IconButton icon={Copy} label="Copy product" onClick={() => setProductToCopy(item)} />
+          <IconButton icon={Trash2} label="Delete product" tone="danger" onClick={() => setProductToDelete(item)} />
         </div>
       ),
     },
   ];
 
-  const categories = [
-    'all',
-    ...new Set(
-      products.map((p) =>
-        typeof p.category === 'object' && p.category ? p.category.name : (p.category || '')
-      )
-    ),
-  ].filter(Boolean);
+  const stepStock = (by: number) => setNewStock((v) => String(Math.max(0, (parseInt(v, 10) || 0) + by)));
 
   return (
     <AdminLayout>
-      <div className="space-y-6 pt-2">
-        {/* Colorful Metric Cards for Products */}
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-          <div className="bg-indigo-50/70 border border-indigo-200/80 p-4 rounded-2xl shadow-xs text-left hover:shadow-md transition-all">
-            <span className="text-[11px] font-bold uppercase tracking-wider text-indigo-800 block">Total Catalog</span>
-            <div className="flex items-baseline justify-between mt-1.5">
-              <span className="text-2xl font-extrabold text-indigo-600 font-display">{products.length}</span>
-              <span className="text-[10px] font-bold bg-indigo-100 text-indigo-700 px-2 py-0.5 rounded border border-indigo-200">Products</span>
-            </div>
-            <span className="text-[10px] font-medium text-indigo-500 mt-1 block">Catalog Inventory</span>
-          </div>
+      <div className="space-y-4 sm:space-y-6">
+        <StatsGrid>
+          <StatsCard title="All products" value={products.length} />
+          <StatsCard title="Active" value={products.filter((p) => p.status === 'active').length} />
+          <StatsCard title="Low stock" value={lowStock} hint={`${LOW_STOCK_LIMIT} or fewer left`} />
+          <StatsCard title="Out of stock" value={outOfStock} />
+        </StatsGrid>
 
-          <div className="bg-emerald-50/70 border border-emerald-200/80 p-4 rounded-2xl shadow-xs text-left hover:shadow-md transition-all">
-            <span className="text-[11px] font-bold uppercase tracking-wider text-emerald-800 block">Active Listed</span>
-            <div className="flex items-baseline justify-between mt-1.5">
-              <span className="text-2xl font-extrabold text-emerald-600 font-display">
-                {products.filter((p: any) => p.status?.toLowerCase() === 'active').length}
-              </span>
-              <span className="text-[10px] font-bold bg-emerald-100 text-emerald-700 px-2 py-0.5 rounded border border-emerald-200">Live</span>
-            </div>
-            <span className="text-[10px] font-medium text-emerald-500 mt-1 block">Visible in Store</span>
-          </div>
-
-          <div className="bg-amber-50/70 border border-amber-200/80 p-4 rounded-2xl shadow-xs text-left hover:shadow-md transition-all">
-            <span className="text-[11px] font-bold uppercase tracking-wider text-amber-800 block">Low Stock Alert</span>
-            <div className="flex items-baseline justify-between mt-1.5">
-              <span className="text-2xl font-extrabold text-amber-600 font-display">
-                {products.filter((p: any) => (p.stock || 0) <= 5 && (p.stock || 0) > 0).length}
-              </span>
-              <span className="text-[10px] font-bold bg-amber-100 text-amber-700 px-2 py-0.5 rounded border border-amber-200">≤ 5 Units</span>
-            </div>
-            <span className="text-[10px] font-medium text-amber-500 mt-1 block">Restock Warning</span>
-          </div>
-
-          <div className="bg-rose-50/70 border border-rose-200/80 p-4 rounded-2xl shadow-xs text-left hover:shadow-md transition-all">
-            <span className="text-[11px] font-bold uppercase tracking-wider text-rose-800 block">Out of Stock</span>
-            <div className="flex items-baseline justify-between mt-1.5">
-              <span className="text-2xl font-extrabold text-rose-600 font-display">
-                {products.filter((p: any) => (p.stock || 0) === 0).length}
-              </span>
-              <span className="text-[10px] font-bold bg-rose-100 text-rose-700 px-2 py-0.5 rounded border border-rose-200">0 Units</span>
-            </div>
-            <span className="text-[10px] font-medium text-rose-500 mt-1 block">Requires Inventory</span>
-          </div>
-        </div>
-
-        <Card>
-          <div className="flex flex-wrap items-center justify-start gap-4 mb-6">
-            <div className="relative w-full md:w-72">
-              <Search className="absolute left-4 top-1/2 -translate-y-1/2 text-slate-400" size={18} />
-              <input
-                type="text"
-                placeholder="Search products..."
-                value={searchQuery}
-                onChange={(e) => {
-                  setSearchQuery(e.target.value);
-                  setCurrentPage(1);
-                }}
-                className="w-full pl-12 pr-4 bg-white border border-slate-200 rounded-xl focus:outline-none focus:ring-4 focus:ring-indigo-600/5 focus:border-indigo-500 text-slate-800 placeholder-slate-400 text-sm h-10"
-              />
-            </div>
-            <div className="flex items-center gap-2.5">
-              <Filter size={18} className="text-slate-400" />
-              <Select
-                value={selectedCategory}
-                onChange={(val) => {
-                  setSelectedCategory(val);
-                  setCurrentPage(1);
-                }}
-                hClass="h-10"
-                className="w-36"
-                options={categories.map((cat) => ({
-                  value: cat,
-                  label: cat === 'all' ? 'All Categories' : cat,
-                }))}
-              />
-            </div>
-            <Button 
-              icon={Plus} 
-              size="sm" 
-              onClick={() => navigate('/admin/products/create')}
-              className="h-10 px-4 rounded-xl flex items-center justify-center font-semibold text-sm whitespace-nowrap"
-            >
-              Add Product
-            </Button>
-          </div>
+        <Card bodyClassName="" className="overflow-hidden">
+          <ListToolbar
+            action={
+              <Button icon={Plus} onClick={() => navigate('/admin/products/create')}>
+                Add product
+              </Button>
+            }
+          >
+            <SearchInput
+              value={searchQuery}
+              onChange={(value) => {
+                setSearchQuery(value);
+                setCurrentPage(1);
+              }}
+              placeholder="Search by name or SKU"
+            />
+            <Select
+              value={selectedCategory}
+              onChange={(value) => {
+                setSelectedCategory(value);
+                setCurrentPage(1);
+              }}
+              className="w-44"
+              ariaLabel="Category"
+              options={[
+                { value: 'all', label: 'All categories' },
+                ...categories.map((name) => ({ value: name, label: name })),
+              ]}
+            />
+          </ListToolbar>
 
           <DataTable
             columns={columns}
-            data={currentRecords}
+            data={visibleProducts}
             loading={loading}
-            keyExtractor={(item: any) => item._id}
-            onRowClick={(item: any) => navigate(`/admin/products/${item._id}`)}
+            emptyMessage={products.length ? 'No products match your search.' : 'No products yet.'}
+            keyExtractor={(item) => item._id}
+            onRowClick={(item) => navigate(`/admin/products/${item._id}`)}
           />
 
           <Pagination
-            currentPage={currentPage}
-            totalPages={totalPages}
+            currentPage={page}
             totalRecords={filteredProducts.length}
             recordsPerPage={recordsPerPage}
             onPageChange={setCurrentPage}
-            onRecordsPerPageChange={(limit) => {
-              // Custom wrapper state limits setting
-              const setLimit = (val: number) => {
-                // In products list page, setRecordsPerPage is local state
-                // Let's set it
-                (setRecordsPerPage as any)(val);
-              };
-              setLimit(limit);
-            }}
-            indexOfFirstRecord={indexOfFirstRecord}
-            indexOfLastRecord={indexOfLastRecord}
+            onRecordsPerPageChange={setRecordsPerPage}
           />
         </Card>
       </div>
 
-      {/* Delete Confirmation Modal */}
-      {deleteModalOpen && (
-        <div className="fixed inset-0 bg-black/60 backdrop-blur-sm flex items-center justify-center z-50 p-4">
-          <div className="bg-white rounded-3xl p-6 max-w-sm w-full shadow-2xl text-center space-y-4 border border-gray-100">
-            <div className="w-12 h-12 bg-red-50 text-red-500 rounded-full flex items-center justify-center mx-auto">
-              <Trash2 size={24} />
-            </div>
+      <ConfirmDialog
+        open={Boolean(productToDelete)}
+        title="Delete product"
+        message={`Delete "${productToDelete?.name}"? This cannot be undone.`}
+        loading={saving}
+        onConfirm={deleteProduct}
+        onCancel={() => setProductToDelete(null)}
+      />
 
-            <div className="space-y-1">
-              <h3 className="text-lg font-bold text-gray-900">Delete Product</h3>
-              <p className="text-xs text-gray-500 leading-relaxed">
-                Are you sure you want to permanently delete this product? This action cannot be undone.
-              </p>
-            </div>
+      <ConfirmDialog
+        open={Boolean(productToCopy)}
+        title="Copy product"
+        message={`Make a copy of "${productToCopy?.name}"? The copy stays hidden in the store until you make it active.`}
+        confirmLabel="Copy"
+        tone="primary"
+        loading={saving}
+        onConfirm={copyProduct}
+        onCancel={() => setProductToCopy(null)}
+      />
 
-            <div className="flex gap-3 pt-2">
-              <button
-                type="button"
-                onClick={() => {
-                  setDeleteModalOpen(false);
-                  setItemToDelete(null);
-                }}
-                className="flex-1 py-2.5 px-4 bg-gray-50 hover:bg-gray-100 text-gray-700 font-semibold text-xs rounded-xl border border-gray-200 transition-colors cursor-pointer focus:outline-none"
-              >
-                Cancel
-              </button>
-              <button
-                type="button"
-                onClick={async () => {
-                  if (itemToDelete) {
-                    await confirmDeleteProduct(itemToDelete);
-                  }
-                  setDeleteModalOpen(false);
-                  setItemToDelete(null);
-                }}
-                className="flex-1 py-2.5 px-4 bg-red-600 hover:bg-red-750 text-white font-semibold text-xs rounded-xl transition-colors cursor-pointer focus:outline-none"
-              >
-                Delete
-              </button>
-            </div>
+      <Modal
+        open={Boolean(productToStock)}
+        onClose={() => setProductToStock(null)}
+        title="Change stock"
+        width="max-w-sm"
+        busy={saving}
+        footer={
+          <>
+            <Button variant="secondary" onClick={() => setProductToStock(null)} disabled={saving}>
+              Cancel
+            </Button>
+            <Button onClick={saveStock} loading={saving}>
+              Save
+            </Button>
+          </>
+        }
+      >
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            saveStock();
+          }}
+        >
+          <label htmlFor="new-stock" className="block text-sm text-slate-600 mb-2">
+            Units of <span className="font-medium text-slate-900">{productToStock?.name}</span>
+          </label>
+          <div className="flex items-center gap-2">
+            <Button variant="secondary" icon={Minus} aria-label="One less" onClick={() => stepStock(-1)} />
+            <input
+              id="new-stock"
+              type="number"
+              min="0"
+              step="1"
+              value={newStock}
+              onChange={(e) => setNewStock(e.target.value)}
+              className="flex-1 min-w-0 text-center"
+              autoFocus
+            />
+            <Button variant="secondary" icon={Plus} aria-label="One more" onClick={() => stepStock(1)} />
           </div>
-        </div>
-      )}
-      {/* Copy Confirmation Modal */}
-      {copyModalOpen && (
-        <div className="fixed inset-0 bg-black/60 backdrop-blur-sm flex items-center justify-center z-50 p-4">
-          <div className="bg-white rounded-3xl p-6 max-w-sm w-full shadow-2xl text-center space-y-4 border border-gray-100">
-            <div className="w-12 h-12 bg-blue-50 text-blue-600 rounded-full flex items-center justify-center mx-auto">
-              <Copy size={22} />
-            </div>
-
-            <div className="space-y-1">
-              <h3 className="text-lg font-bold text-gray-900">Copy Product?</h3>
-              <p className="text-xs text-gray-500 leading-relaxed font-sans">
-                Are you sure you want to duplicate this product? It will be created with an inactive status.
-              </p>
-            </div>
-
-            <div className="flex gap-3 pt-2">
-              <button
-                type="button"
-                onClick={() => {
-                  setCopyModalOpen(false);
-                  setItemToCopy(null);
-                }}
-                className="flex-1 py-2.5 px-4 bg-gray-50 hover:bg-gray-100 text-gray-700 font-semibold text-xs rounded-xl border border-gray-200 transition-colors cursor-pointer focus:outline-none"
-              >
-                Cancel
-              </button>
-              <button
-                type="button"
-                onClick={async () => {
-                  if (itemToCopy) {
-                    await confirmCopyProduct(itemToCopy);
-                  }
-                  setCopyModalOpen(false);
-                  setItemToCopy(null);
-                }}
-                className="flex-1 py-2.5 px-4 bg-blue-600 hover:bg-blue-755 text-white font-semibold text-xs rounded-xl transition-colors cursor-pointer focus:outline-none"
-              >
-                Copy
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* Quick Stock Edit Modal */}
-      {stockModalOpen && productToStock && (
-        <div className="fixed inset-0 bg-black/60 backdrop-blur-sm flex items-center justify-center z-50 p-4">
-          <div className="bg-white rounded-3xl p-6 max-w-sm w-full shadow-2xl space-y-4 border border-gray-100 text-left">
-            <div className="flex items-center gap-3 border-b border-gray-100 pb-3">
-              <div className="w-10 h-10 bg-amber-50 text-amber-600 rounded-2xl flex items-center justify-center shrink-0">
-                <Package size={20} />
-              </div>
-              <div className="min-w-0">
-                <h3 className="text-base font-bold text-gray-900 truncate">{productToStock.name}</h3>
-                <p className="text-xs text-gray-400 font-sans">Quick Restock / Stock Update</p>
-              </div>
-            </div>
-
-            <div className="space-y-2">
-              <label className="text-xs font-bold text-gray-700 font-sans block">
-                Current Stock Quantity (Units)
-              </label>
-              <div className="flex items-center gap-2">
-                <button
-                  type="button"
-                  onClick={() => setNewStockValue((v) => String(Math.max(0, parseInt(v || '0', 10) - 1)))}
-                  className="w-10 h-10 rounded-xl bg-gray-100 hover:bg-gray-200 text-gray-700 font-bold text-lg flex items-center justify-center"
-                >
-                  -
-                </button>
-                <input
-                  type="number"
-                  min="0"
-                  value={newStockValue}
-                  onChange={(e) => setNewStockValue(e.target.value)}
-                  className="flex-1 border border-gray-200 rounded-xl px-4 py-2.5 text-center font-bold text-lg text-gray-900 focus:outline-none focus:border-amber-500 font-mono"
-                />
-                <button
-                  type="button"
-                  onClick={() => setNewStockValue((v) => String(parseInt(v || '0', 10) + 1))}
-                  className="w-10 h-10 rounded-xl bg-gray-100 hover:bg-gray-200 text-gray-700 font-bold text-lg flex items-center justify-center"
-                >
-                  +
-                </button>
-              </div>
-              <p className="text-[10px] text-gray-400 font-sans mt-1">
-                Enter 0 for Out of Stock, or any positive number for total inventory.
-              </p>
-            </div>
-
-            <div className="flex gap-3 pt-2">
-              <button
-                type="button"
-                onClick={() => {
-                  setStockModalOpen(false);
-                  setProductToStock(null);
-                }}
-                className="flex-1 py-2.5 px-4 bg-gray-50 hover:bg-gray-100 text-gray-700 font-semibold text-xs rounded-xl border border-gray-200 transition-colors cursor-pointer focus:outline-none"
-              >
-                Cancel
-              </button>
-              <button
-                type="button"
-                disabled={stockUpdating}
-                onClick={confirmQuickStockUpdate}
-                className="flex-1 py-2.5 px-4 bg-amber-600 hover:bg-amber-700 text-white font-bold text-xs rounded-xl transition-colors cursor-pointer focus:outline-none flex items-center justify-center gap-1.5"
-              >
-                {stockUpdating ? 'Saving...' : 'Update Stock'}
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
+        </form>
+      </Modal>
     </AdminLayout>
   );
 };

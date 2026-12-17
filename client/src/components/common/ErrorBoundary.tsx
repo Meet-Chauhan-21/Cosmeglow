@@ -1,9 +1,10 @@
 import React from 'react';
-import { useRouteError, Link } from 'react-router-dom';
+import { Link, useLocation, useRouteError } from 'react-router-dom';
 import { AlertTriangle, Home, RefreshCw } from 'lucide-react';
 
 export const RouteErrorBoundary: React.FC = () => {
-  const error = useRouteError() as any;
+  const error = useRouteError() as Error;
+  const isAdmin = useLocation().pathname.startsWith('/admin');
 
   return (
     <div className="min-h-[70vh] flex items-center justify-center px-4 py-16 bg-light-gray font-sans">
@@ -17,8 +18,9 @@ export const RouteErrorBoundary: React.FC = () => {
             Something went wrong
           </h2>
           <p className="text-xs text-gray-500 leading-relaxed font-sans">
-            {error?.statusText || error?.message || 'An unexpected error occurred while loading this page.'}
+            This page could not be shown. Please reload it or go back.
           </p>
+          {import.meta.env.DEV && <p className="text-xs text-rose-600 break-words">{error?.message}</p>}
         </div>
 
         <div className="flex flex-col sm:flex-row gap-3 pt-2">
@@ -31,11 +33,11 @@ export const RouteErrorBoundary: React.FC = () => {
             Reload Page
           </button>
           <Link
-            to="/"
+            to={isAdmin ? '/admin' : '/'}
             className="flex-1 py-2.5 px-4 bg-primary hover:bg-primary-dark text-white font-semibold text-xs rounded-xl shadow-xs transition cursor-pointer flex items-center justify-center gap-1.5 focus:outline-none"
           >
             <Home size={14} />
-            Go to Home
+            {isAdmin ? 'Go to Dashboard' : 'Go to Home'}
           </Link>
         </div>
       </div>

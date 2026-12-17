@@ -1,9 +1,17 @@
 import React, { useState, useEffect } from 'react';
-import { Save, Plus, Trash2, PlusCircle } from 'lucide-react';
+import { Plus, Trash2 } from 'lucide-react';
 import { toast } from 'sonner';
 import AdminLayout from '../../components/admin/AdminLayout';
 import Button from '../../components/admin/Button';
+import Card from '../../components/admin/Card';
+import ConfirmDialog from '../../components/admin/ConfirmDialog';
+import Field from '../../components/admin/Field';
+import IconButton from '../../components/admin/IconButton';
+import SaveBar from '../../components/admin/SaveBar';
+import Tabs from '../../components/admin/Tabs';
+import { PageLoading, PageMessage } from '../../components/admin/PageState';
 import { useAuth } from '../../context/AuthContext';
+import { useStore } from '../../context/StoreContext';
 import { API_BASE_URL } from '../../config';
 
 interface LegalSection {
@@ -11,10 +19,17 @@ interface LegalSection {
   content: string[];
 }
 
+const toSections = (saved?: Partial<LegalSection>[] | null): LegalSection[] =>
+  (saved || []).map(({ title, content }) => ({ title: title || '', content: content || [] }));
+
 export const LegalPages: React.FC = () => {
   const { accessToken } = useAuth();
+  const { updateLocalSettings } = useStore();
   const [loading, setLoading] = useState(true);
+  // Saving the empty lists after a failed load would wipe both pages
+  const [loaded, setLoaded] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [topicToDelete, setTopicToDelete] = useState<number | null>(null);
   const [activeTab, setActiveTab] = useState<'privacy' | 'terms'>('privacy');
   
   const [privacyPolicy, setPrivacyPolicy] = useState<LegalSection[]>([]);
@@ -30,8 +45,9 @@ export const LegalPages: React.FC = () => {
         if (response.ok) {
           const data = await response.json();
           if (data.settings) {
-            setPrivacyPolicy(data.settings.privacyPolicy || []);
-            setTermsConditions(data.settings.termsConditions || []);
+            setPrivacyPolicy(toSections(data.settings.privacyPolicy));
+            setTermsConditions(toSections(data.settings.termsConditions));
+            setLoaded(true);
           }
         }
       } catch (error) {
@@ -45,6 +61,10 @@ export const LegalPages: React.FC = () => {
 
   const handleSave = async () => {
     if (!accessToken) return;
+    if ([...privacyPolicy, ...termsConditions].some((topic) => !topic.title.trim())) {
+      toast.error('Every section needs a heading.');
+      return;
+    }
     setSaving(true);
     try {
       const response = await fetch(`${API_BASE_URL}/admin/settings`, {
@@ -60,185 +80,131 @@ export const LegalPages: React.FC = () => {
       });
 
       if (response.ok) {
-        toast.success('Legal pages updated successfully');
+        updateLocalSettings((await response.json()).settings);
+        toast.success('Legal pages saved');
       } else {
-        toast.error('Failed to update legal pages');
+        toast.error('Failed to save legal pages');
       }
     } catch (error) {
       console.error('Error saving legal pages:', error);
-      toast.error('Failed to update legal pages');
+      toast.error('Failed to save legal pages');
     } finally {
       setSaving(false);
     }
   };
 
-  const getActiveList = () => {
-    return activeTab === 'privacy' ? privacyPolicy : termsConditions;
-  };
+  const topics = activeTab === 'privacy' ? privacyPolicy : termsConditions;
+  const setTopics = activeTab === 'privacy' ? setPrivacyPolicy : setTermsConditions;
 
-  const setActiveList = (val: LegalSection[]) => {
-    if (activeTab === 'privacy') {
-      setPrivacyPolicy(val);
-    } else {
-      setTermsConditions(val);
-    }
-  };
+  const changeTopic = (index: number, change: (topic: LegalSection) => LegalSection) =>
+    setTopics((prev) => prev.map((topic, i) => (i === index ? change(topic) : topic)));
 
-  const addTopic = () => {
-    const list = [...getActiveList()];
-    list.push({ title: 'New Topic Section', content: [''] });
-    setActiveList(list);
-  };
+  const changeParagraphs = (index: number, change: (paragraphs: string[]) => string[]) =>
+    changeTopic(index, (topic) => ({ ...topic, content: change(topic.content) }));
 
-  const removeTopic = (sIdx: number) => {
-    const list = getActiveList().filter((_, idx) => idx !== sIdx);
-    setActiveList(list);
-  };
-
-  const changeTopicTitle = (sIdx: number, val: string) => {
-    const list = [...getActiveList()];
-    list[sIdx].title = val;
-    setActiveList(list);
-  };
-
-  const addParagraph = (sIdx: number) => {
-    const list = [...getActiveList()];
-    list[sIdx].content.push('');
-    setActiveList(list);
-  };
-
-  const changeParagraph = (sIdx: number, pIdx: number, val: string) => {
-    const list = [...getActiveList()];
-    list[sIdx].content[pIdx] = val;
-    setActiveList(list);
-  };
-
-  const removeParagraph = (sIdx: number, pIdx: number) => {
-    const list = [...getActiveList()];
-    list[sIdx].content = list[sIdx].content.filter((_, idx) => idx !== pIdx);
-    setActiveList(list);
-  };
+  if (loading || !loaded) {
+    return (
+      <AdminLayout>
+        {loading ? (
+          <PageLoading />
+        ) : (
+          <PageMessage>Legal pages could not be loaded. Please refresh the page.</PageMessage>
+        )}
+      </AdminLayout>
+    );
+  }
 
   return (
     <AdminLayout>
-      <div className="space-y-6 pt-2 font-sans pb-12">
-        <div className="flex items-center justify-end border-b border-slate-100 pb-4">
-          <Button 
-            icon={Save} 
-            size="sm" 
-            onClick={handleSave}
-            disabled={saving || loading}
-          >
-            {saving ? 'Saving...' : 'Save Changes'}
-          </Button>
-        </div>
+      <Tabs
+        label="Legal pages"
+        tabs={[
+          { id: 'privacy', label: 'Privacy policy' },
+          { id: 'terms', label: 'Terms and conditions' },
+        ]}
+        active={activeTab}
+        onChange={setActiveTab}
+      />
 
-        <div className="flex border-b border-slate-200">
-          <button
-            onClick={() => setActiveTab('privacy')}
-            className={`px-5 py-3 text-sm font-semibold border-b-2 cursor-pointer transition-all duration-150 ${
-              activeTab === 'privacy'
-                ? 'border-indigo-600 text-indigo-600 font-bold'
-                : 'border-transparent text-slate-500 hover:text-slate-800'
-            }`}
-          >
-            Privacy Policy
-          </button>
-          <button
-            onClick={() => setActiveTab('terms')}
-            className={`px-5 py-3 text-sm font-semibold border-b-2 cursor-pointer transition-all duration-150 ${
-              activeTab === 'terms'
-                ? 'border-indigo-600 text-indigo-600 font-bold'
-                : 'border-transparent text-slate-500 hover:text-slate-800'
-            }`}
-          >
-            Terms & Conditions
-          </button>
-        </div>
+      <div className="space-y-4">
+        {topics.map((topic, index) => (
+          <Card key={index}>
+            <div className="space-y-4">
+              <div className="flex items-end gap-2">
+                <Field label="Heading" required htmlFor={`topic-${index}`} className="flex-1">
+                  <input
+                    id={`topic-${index}`}
+                    type="text"
+                    value={topic.title}
+                    onChange={(e) => changeTopic(index, (prev) => ({ ...prev, title: e.target.value }))}
+                    className="w-full"
+                  />
+                </Field>
+                <IconButton
+                  icon={Trash2}
+                  label={`Delete section ${index + 1}`}
+                  tone="danger"
+                  onClick={() => setTopicToDelete(index)}
+                  className="mb-0.5"
+                />
+              </div>
 
-        {loading ? (
-          <div className="flex items-center justify-center py-20 bg-white rounded-2xl border border-slate-200/80">
-            <div className="w-10 h-10 border-4 border-slate-100 border-t-indigo-600 rounded-full animate-spin" />
-          </div>
-        ) : (
-          <div className="space-y-6">
-            {getActiveList().map((section, sIdx) => (
-              <div 
-                key={sIdx} 
-                className="bg-white border border-slate-200 rounded-2xl p-5 relative shadow-2xs space-y-4 hover:border-slate-300 transition-all duration-150"
-              >
-                <div className="flex items-center justify-between gap-4 border-b border-slate-100 pb-3">
-                  <div className="flex-1">
-                    <label className="block text-[10px] font-bold text-slate-400 uppercase tracking-wider mb-1">
-                      Topic Title
-                    </label>
-                    <input
-                      type="text"
-                      value={section.title}
-                      onChange={(e) => changeTopicTitle(sIdx, e.target.value)}
-                      placeholder="e.g., 1. User Account Registration"
-                      className="w-full bg-transparent font-semibold text-slate-800 text-base focus:outline-none focus:border-indigo-500 border-b border-transparent focus:pb-0.5"
-                    />
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => removeTopic(sIdx)}
-                    className="p-2 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-xl transition-all cursor-pointer"
-                    title="Remove Topic Section"
-                  >
-                    <Trash2 size={16} />
-                  </button>
-                </div>
-
-                <div className="space-y-3">
-                  <label className="block text-[10px] font-bold text-slate-400 uppercase tracking-wider">
-                    Content Lines / Paragraphs
-                  </label>
-                  {section.content.map((para, pIdx) => (
-                    <div key={pIdx} className="flex gap-2 items-start group">
+              <Field label="Paragraphs">
+                <div className="space-y-2">
+                  {topic.content.map((paragraph, line) => (
+                    <div key={line} className="flex items-start gap-2">
                       <textarea
-                        value={para}
-                        onChange={(e) => changeParagraph(sIdx, pIdx, e.target.value)}
-                        placeholder="Enter paragraph text..."
-                        className="flex-1 bg-slate-50 border border-slate-200 rounded-xl p-3 text-sm text-slate-700 placeholder-slate-400 focus:outline-none focus:bg-white focus:border-indigo-500 focus:ring-4 focus:ring-indigo-500/5 min-h-[70px] resize-y"
+                        rows={3}
+                        value={paragraph}
+                        aria-label={`Paragraph ${line + 1} of section ${index + 1}`}
+                        onChange={(e) =>
+                          changeParagraphs(index, (prev) => prev.map((text, i) => (i === line ? e.target.value : text)))
+                        }
+                        className="flex-1 min-w-0"
                       />
-                      <button
-                        type="button"
-                        onClick={() => removeParagraph(sIdx, pIdx)}
-                        disabled={section.content.length === 1}
-                        className="p-2 mt-1 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-xl transition-all cursor-pointer disabled:opacity-30 disabled:cursor-not-allowed"
-                        title="Delete line"
-                      >
-                        <Trash2 size={14} />
-                      </button>
+                      <IconButton
+                        icon={Trash2}
+                        label={`Delete paragraph ${line + 1}`}
+                        tone="danger"
+                        disabled={topic.content.length === 1}
+                        onClick={() => changeParagraphs(index, (prev) => prev.filter((_, i) => i !== line))}
+                        className="mt-0.5"
+                      />
                     </div>
                   ))}
                 </div>
+              </Field>
 
-                <div className="pt-2">
-                  <button
-                    type="button"
-                    onClick={() => addParagraph(sIdx)}
-                    className="inline-flex items-center gap-1.5 text-xs font-semibold text-indigo-650 hover:text-indigo-800 transition-colors cursor-pointer"
-                  >
-                    <Plus size={14} />
-                    <span>Add Paragraph Line</span>
-                  </button>
-                </div>
-              </div>
-            ))}
+              <Button variant="ghost" size="sm" icon={Plus} onClick={() => changeParagraphs(index, (prev) => [...prev, ''])}>
+                Add paragraph
+              </Button>
+            </div>
+          </Card>
+        ))}
 
-            <button
-              type="button"
-              onClick={addTopic}
-              className="w-full flex items-center justify-center gap-2 border-2 border-dashed border-slate-200 hover:border-indigo-500 hover:bg-indigo-50/10 rounded-2xl py-4 transition-all duration-150 cursor-pointer text-slate-500 hover:text-indigo-600 text-sm font-semibold"
-            >
-              <PlusCircle size={18} />
-              <span>Add New Topic Section</span>
-            </button>
-          </div>
-        )}
+        {topics.length === 0 && <PageMessage>This page has no text yet.</PageMessage>}
+
+        <Button variant="secondary" icon={Plus} onClick={() => setTopics((prev) => [...prev, { title: '', content: [''] }])}>
+          Add section
+        </Button>
       </div>
+
+      <SaveBar>
+        <Button onClick={handleSave} loading={saving}>
+          Save changes
+        </Button>
+      </SaveBar>
+
+      <ConfirmDialog
+        open={topicToDelete !== null}
+        title="Delete section"
+        message={`Delete "${(topicToDelete !== null && topics[topicToDelete]?.title) || 'this section'}"? The page changes after you save.`}
+        onConfirm={() => {
+          setTopics((prev) => prev.filter((_, i) => i !== topicToDelete));
+          setTopicToDelete(null);
+        }}
+        onCancel={() => setTopicToDelete(null)}
+      />
     </AdminLayout>
   );
 };

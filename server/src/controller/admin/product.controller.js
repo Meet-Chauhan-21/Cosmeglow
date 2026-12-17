@@ -1,6 +1,7 @@
 const Product = require('../../models/product.model');
 const Category = require('../../models/category.model');
 const mongoose = require('mongoose');
+const { containsText } = require('../../util/search.util');
 const { parseLineList, parseImageList } = require('../../util/productFields.util');
 const { StorageError, uploadImage: storeImage, uploadVideo: storeVideo } = require('../../util/storage.util');
 const { ownMediaUrls, deleteUnusedMedia, cleanUpRemovedMedia } = require('../../util/mediaCleanup.util');
@@ -19,7 +20,7 @@ const getAllProductsAdmin = async (req, res) => {
 
     let query = {};
     if (search) {
-      query.name = { $regex: search, $options: 'i' };
+      query.$or = [{ name: containsText(search) }, { sku: containsText(search) }];
     }
     if (category && category !== 'all') {
       if (mongoose.Types.ObjectId.isValid(category)) {
@@ -352,6 +353,7 @@ const getAllCategoriesAdmin = async (req, res) => {
           altText: cat.altText,
           isActive: cat.isActive !== undefined ? cat.isActive : true,
           sortOrder: cat.sortOrder,
+          createdAt: cat.createdAt,
           count: count
         };
       })

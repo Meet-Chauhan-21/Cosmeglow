@@ -1,6 +1,7 @@
 const mongoose = require('mongoose');
 const Order = require('../models/order.model');
 const shiprocketService = require('./shiprocket.service');
+const { applyDeliveryStatus, readTrackingStatus } = require('../util/delivery.util');
 
 const syncActiveShipments = async () => {
   if (mongoose.connection.readyState !== 1) {
@@ -23,31 +24,11 @@ const syncActiveShipments = async () => {
       try {
         console.log(`[Shipment Sync] Syncing status for order: ${order.orderNumber} (AWB: ${order.awbCode})`);
         const response = await shiprocketService.trackShipment(order.awbCode);
-        const trackingInfo = response.tracking_data || {};
-        const trackStatus = trackingInfo.track_status || trackingInfo.shipment_status;
+        const trackStatus = readTrackingStatus(response.tracking_data);
 
         if (trackStatus) {
           console.log(`[Shipment Sync] Order ${order.orderNumber}: status in Shiprocket is '${trackStatus}'`);
-          order.deliveryStatus = String(trackStatus);
-          order.updatedShipmentAt = new Date();
-
-          const lowerStatus = String(trackStatus).toLowerCase();
-          if (lowerStatus.includes('deliver')) {
-            order.status = 'Confirmed';
-            if (order.payment && order.payment.status !== 'Paid') {
-              order.payment.status = 'Paid';
-              order.payment.paidAt = new Date();
-            }
-          } else if (lowerStatus.includes('cancel')) {
-            order.status = 'Cancelled';
-          } else if (
-            lowerStatus.includes('transit') ||
-            lowerStatus.includes('shipped') ||
-            lowerStatus.includes('out for delivery') ||
-            lowerStatus.includes('pickup')
-          ) {
-            order.status = 'Confirmed';
-          }
+          applyDeliveryStatus(order, trackStatus);
 
           await order.save();
           console.log(`[Shipment Sync] Order ${order.orderNumber} successfully updated.`);

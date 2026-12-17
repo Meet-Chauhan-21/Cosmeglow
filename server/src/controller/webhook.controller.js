@@ -1,4 +1,5 @@
 const Order = require('../models/order.model');
+const { applyDeliveryStatus } = require('../util/delivery.util');
 
 /**
  * @desc    Handle Shiprocket Webhook
@@ -30,32 +31,7 @@ const handleShiprocketWebhook = async (req, res) => {
       return res.status(200).json({ message: 'Order not found, but webhook received.' });
     }
 
-    // Update delivery status from webhook payload
-    const newDeliveryStatus = current_status || payload.status || order.deliveryStatus;
-    order.deliveryStatus = String(newDeliveryStatus);
-    order.updatedShipmentAt = new Date();
-
-    // Map Shiprocket statuses to high-level order statuses
-    const lowerStatus = String(newDeliveryStatus).toLowerCase();
-    const code = Number(status_code);
-
-    if (lowerStatus.includes('deliver') || code === 7) {
-      order.status = 'Delivered';
-      if (order.payment && order.payment.status !== 'Paid') {
-        order.payment.status = 'Paid';
-        order.payment.paidAt = new Date();
-      }
-    } else if (lowerStatus.includes('cancel') || code === 10) {
-      order.status = 'Cancelled';
-    } else if (
-      lowerStatus.includes('transit') || 
-      lowerStatus.includes('shipped') || 
-      lowerStatus.includes('out for delivery') || 
-      lowerStatus.includes('pickup') || 
-      code === 6
-    ) {
-      order.status = 'Shipped';
-    }
+    applyDeliveryStatus(order, current_status || payload.status || order.deliveryStatus, status_code);
 
     await order.save();
     console.log(`Successfully processed webhook for Order #${order.orderNumber}. Delivery status: ${order.deliveryStatus}, Order status: ${order.status}`);

@@ -1,5 +1,6 @@
 const User = require('../../models/user.model');
 const Order = require('../../models/order.model');
+const { containsText } = require('../../util/search.util');
 
 // @desc    Get all users
 // @route   GET /api/admin/users
@@ -14,8 +15,9 @@ const getAllUsers = async (req, res) => {
     let query = {};
     if (search) {
       query.$or = [
-        { name: { $regex: search, $options: 'i' } },
-        { email: { $regex: search, $options: 'i' } }
+        { name: containsText(search) },
+        { email: containsText(search) },
+        { phone: containsText(search) }
       ];
     }
 
@@ -53,7 +55,7 @@ const getAllUsers = async (req, res) => {
 const getUserById = async (req, res) => {
   try {
     const user = await User.findById(req.params.id).select('-password -refreshToken');
-    if (!user || user.role !== 'user') {
+    if (!user) {
       return res.status(404).json({ message: 'User not found' });
     }
 
@@ -192,7 +194,7 @@ const sendEmailToUser = async (req, res) => {
 
     // Case 1: Send to All Registered Users
     if (sendToAll) {
-      const users = await User.find({ role: 'user', email: { $exists: true, $ne: '' } }).select('email name');
+      const users = await User.find({ role: 'user', email: { $nin: [null, ''] } }).select('email name');
       if (!users || users.length === 0) {
         return res.status(404).json({ message: 'No registered users found to send email to.' });
       }
@@ -215,6 +217,10 @@ const sendEmailToUser = async (req, res) => {
           console.error(`Failed to send email to ${u.email}:`, err);
           failureCount++;
         }
+      }
+
+      if (successCount === 0) {
+        return res.status(502).json({ message: 'The email could not be sent to anyone. Please check the email service.' });
       }
 
       return res.status(200).json({
@@ -244,6 +250,17 @@ const sendEmailToUser = async (req, res) => {
             console.error(`Failed to send to ${cleanEmail}:`, err);
           }
         }
+      }
+
+      if (successCount === 0) {
+        return res.status(502).json({ message: 'The email could not be sent to anyone. Please check the email service.' });
+      }
+      if (successCount < emails.length) {
+        return res.status(200).json({
+          success: true,
+          message: `Email sent to ${successCount} of ${emails.length} recipients.`,
+          count: successCount
+        });
       }
 
       return res.status(200).json({

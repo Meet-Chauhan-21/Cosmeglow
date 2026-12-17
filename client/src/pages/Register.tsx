@@ -11,6 +11,7 @@ import Footer from '../components/layout/Footer';
 import Container from '../components/layout/Container';
 import Button from '../components/layout/Button';
 import { validateEmailAddress } from '../util/emailValidation';
+import RequiredMark from '../components/common/RequiredMark';
 
 // Validation Schema using Yup
 const registerSchema = Yup.object().shape({
@@ -251,7 +252,7 @@ export const Register: React.FC = () => {
                           <div className="space-y-1.5">
                             <label className="text-xs font-semibold text-dark/70 font-display flex items-center gap-1.5">
                               <Mail size={13} className="text-gray-400" />
-                              <span>Original Email Address</span>
+                              <span>Original Email Address <RequiredMark /></span>
                             </label>
                             <input
                               type="email"
@@ -304,7 +305,7 @@ export const Register: React.FC = () => {
                           <div className="space-y-1.5">
                             <label className="text-xs font-semibold text-dark/70 font-display flex items-center gap-1.5">
                               <User size={13} className="text-gray-400" />
-                              <span>Full Name</span>
+                              <span>Full Name <RequiredMark /></span>
                             </label>
                             <input
                               type="text"
@@ -330,7 +331,7 @@ export const Register: React.FC = () => {
                           <div className="space-y-1.5">
                             <label className="text-xs font-semibold text-dark/70 font-display flex items-center gap-1.5">
                               <Mail size={13} className="text-gray-400" />
-                              <span>Email Address</span>
+                              <span>Email Address <RequiredMark /></span>
                             </label>
                             <input
                               type="email"
@@ -356,7 +357,7 @@ export const Register: React.FC = () => {
                           <div className="space-y-1.5">
                             <label className="text-xs font-semibold text-dark/70 font-display flex items-center gap-1.5">
                               <Phone size={13} className="text-gray-400" />
-                              <span>Phone Number</span>
+                              <span>Phone Number <RequiredMark /></span>
                             </label>
                             <input
                               type="text"
@@ -384,7 +385,7 @@ export const Register: React.FC = () => {
                             <div className="space-y-1.5">
                               <label className="text-xs font-semibold text-dark/70 font-display flex items-center gap-1.5">
                                 <Lock size={13} className="text-gray-400" />
-                                <span>Password</span>
+                                <span>Password <RequiredMark /></span>
                               </label>
                               <div className="relative">
                                 <input
@@ -419,7 +420,7 @@ export const Register: React.FC = () => {
                             <div className="space-y-1.5">
                               <label className="text-xs font-semibold text-dark/70 font-display flex items-center gap-1.5">
                                 <Lock size={13} className="text-gray-400" />
-                                <span>Confirm Password</span>
+                                <span>Confirm Password <RequiredMark /></span>
                               </label>
                               <div className="relative">
                                 <input

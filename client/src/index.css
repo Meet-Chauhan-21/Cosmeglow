@@ -113,97 +113,90 @@ body {
   animation: marquee 30s linear infinite;
 }
 
-/* Admin Premium SaaS Theme Overrides (Stripe/Linear/Vercel style) */
-.admin-theme {
-  background-color: #f8fafc !important;
-  color: #334155 !important;
-  font-family: 'Inter', system-ui, -apple-system, sans-serif;
+/* Admin panel defaults. In the base layer so Tailwind classes can still override them. */
+@layer base {
+  .admin-theme {
+    background-color: #f8fafc;
+    color: #334155;
+  }
+
+  .admin-theme h1,
+  .admin-theme h2,
+  .admin-theme h3,
+  .admin-theme h4,
+  .admin-theme h5 {
+    color: #0f172a;
+    font-weight: 600;
+  }
+
+  .admin-theme p,
+  .admin-theme label {
+    color: #64748b;
+  }
+
+  .admin-theme :is(a, button, [tabindex]):focus-visible {
+    outline: 2px solid #475569;
+    outline-offset: 2px;
+  }
 }
 
-.admin-theme h1,
-.admin-theme h2,
-.admin-theme h3,
-.admin-theme h4,
-.admin-theme h5 {
-  color: #0f172a !important;
-  font-weight: 700;
-  letter-spacing: -0.025em;
-}
-
-.admin-theme p,
-.admin-theme label {
-  color: #64748b !important;
-}
-
-/* Forms: Inputs, Selects, Textareas */
-.admin-theme input:not([type="checkbox"]):not([type="radio"]),
-.admin-theme select,
+/* Forms: Inputs, Textareas */
+.admin-theme input:not([type="checkbox"]):not([type="radio"]):not([type="color"]):not([type="file"]),
 .admin-theme textarea {
   background-color: #ffffff !important;
   border: 1px solid #e2e8f0 !important;
   color: #0f172a !important;
-  border-radius: 12px !important;
-  padding: 10px 14px !important;
+  border-radius: 8px !important;
+  padding: 7px 12px !important;
   font-size: 14px !important;
   line-height: 20px !important;
-  transition: all 0.2s ease-in-out !important;
-  box-shadow: 0 1px 2px 0 rgba(0, 0, 0, 0.05) !important;
+  transition: border-color 0.15s, box-shadow 0.15s !important;
+  box-shadow: none !important;
 }
 
-.admin-theme input:not([type="checkbox"]):not([type="radio"]).pl-9 {
-  padding-left: 2.25rem !important;
+.admin-theme :is(input, textarea):disabled {
+  background-color: #f8fafc !important;
+  color: #64748b !important;
+  cursor: not-allowed;
 }
 
-.admin-theme input:not([type="checkbox"]):not([type="radio"]).pl-10 {
-  padding-left: 2.5rem !important;
+/* Bigger fields on touch screens; 16px text also stops iOS from zooming in */
+@media (pointer: coarse) {
+  .admin-theme input:not([type="checkbox"]):not([type="radio"]):not([type="color"]):not([type="file"]),
+  .admin-theme textarea {
+    padding: 9px 12px !important;
+    font-size: 16px !important;
+    line-height: 24px !important;
+  }
 }
 
-.admin-theme input:not([type="checkbox"]):not([type="radio"]).pl-11 {
-  padding-left: 2.75rem !important;
-}
-
-.admin-theme input:not([type="checkbox"]):not([type="radio"]).pl-12 {
-  padding-left: 3.25rem !important;
+/* Room for the icon inside the field. The long selector has to beat the input rule above. */
+.admin-theme input.has-icon:not([type="checkbox"]):not([type="radio"]):not([type="color"]):not([type="file"]) {
+  padding-left: 36px !important;
+  padding-right: 32px !important;
 }
 
 .admin-theme input:focus,
-.admin-theme select:focus,
 .admin-theme textarea:focus {
-  border-color: #6366f1 !important;
+  border-color: #94a3b8 !important;
   outline: none !important;
-  box-shadow: 0 0 0 4px rgba(99, 102, 241, 0.08) !important;
+  box-shadow: 0 0 0 3px rgba(148, 163, 184, 0.2) !important;
 }
 
-/* Fix validation styling overrides in admin-theme */
-.admin-theme .text-red-500 {
-  color: #ef4444 !important;
+.admin-theme input[type="checkbox"]:focus-visible,
+.admin-theme input[type="radio"]:focus-visible {
+  box-shadow: 0 0 0 3px rgba(148, 163, 184, 0.4) !important;
 }
 
-.admin-theme .border-red-500 {
+/* Fields with an error. The long selector has to beat the input rule above. */
+.admin-theme input[aria-invalid="true"]:not([type="checkbox"]):not([type="radio"]):not([type="color"]):not([type="file"]),
+.admin-theme textarea[aria-invalid="true"] {
   border-color: #ef4444 !important;
-}
-
-.admin-theme input:not([type="checkbox"]):not([type="radio"]).border-red-500,
-.admin-theme select.border-red-500,
-.admin-theme textarea.border-red-500 {
-  border-color: #ef4444 !important;
-}
-
-.admin-theme input:not([type="checkbox"]):not([type="radio"]).border-red-500:focus,
-.admin-theme select.border-red-500:focus,
-.admin-theme textarea.border-red-500:focus {
-  border-color: #ef4444 !important;
-  box-shadow: 0 0 0 4px rgba(239, 68, 68, 0.08) !important;
 }
 
 .admin-theme input::placeholder,
 .admin-theme textarea::placeholder {
   color: #94a3b8 !important;
-}
-
-/* Custom shadow class for SaaS card look */
-.saas-shadow {
-  box-shadow: 0 1px 3px 0 rgba(0, 0, 0, 0.05), 0 1px 2px -1px rgba(0, 0, 0, 0.05) !important;
 }
 
 /* Standard thin scrollbar for admin elements */

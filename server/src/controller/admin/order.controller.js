@@ -2,6 +2,7 @@ const mongoose = require('mongoose');
 const Order = require('../../models/order.model');
 const Notification = require('../../models/notification.model');
 const User = require('../../models/user.model');
+const { containsText } = require('../../util/search.util');
 
 // @desc    Get all orders
 // @route   GET /api/admin/orders
@@ -22,7 +23,7 @@ const getAllOrders = async (req, res) => {
 
     let query = {};
     if (search) {
-      const searchRegex = { $regex: search, $options: 'i' };
+      const searchRegex = containsText(search);
       const matchingUsers = await User.find({
         $or: [{ name: searchRegex }, { email: searchRegex }]
       }).select('_id');
@@ -38,12 +39,14 @@ const getAllOrders = async (req, res) => {
     }
 
     if (status && status !== 'all') {
-      query.status = { $regex: `^${status}$`, $options: 'i' };
+      const { $regex } = containsText(status);
+      query.status = { $regex: `^${$regex}$`, $options: 'i' };
     }
 
     if (date) {
-      const startOfDay = new Date(`${date}T00:00:00.000Z`);
-      const endOfDay = new Date(`${date}T23:59:59.999Z`);
+      // The day as seen in India, where the store runs
+      const startOfDay = new Date(`${date}T00:00:00.000+05:30`);
+      const endOfDay = new Date(`${date}T23:59:59.999+05:30`);
       query.createdAt = { $gte: startOfDay, $lte: endOfDay };
     }
 

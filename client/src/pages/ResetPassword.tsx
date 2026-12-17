@@ -9,6 +9,7 @@ import Navbar from '../components/layout/Navbar';
 import Footer from '../components/layout/Footer';
 import Container from '../components/layout/Container';
 import Button from '../components/layout/Button';
+import RequiredMark from '../components/common/RequiredMark';
 
 const resetPasswordSchema = Yup.object().shape({
   password: Yup.string()
@@ -113,7 +114,7 @@ export const ResetPassword: React.FC = () => {
                   {/* New Password */}
                   <div>
                     <label className="block text-xs font-semibold uppercase tracking-wider text-gray-700 mb-2">
-                      New Password
+                      New Password <RequiredMark />
                     </label>
                     <div className="relative">
                       <Lock size={18} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-gray-400" />
@@ -146,7 +147,7 @@ export const ResetPassword: React.FC = () => {
                   {/* Confirm Password */}
                   <div>
                     <label className="block text-xs font-semibold uppercase tracking-wider text-gray-700 mb-2">
-                      Confirm New Password
+                      Confirm New Password <RequiredMark />
                     </label>
                     <div className="relative">
                       <Lock size={18} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-gray-400" />

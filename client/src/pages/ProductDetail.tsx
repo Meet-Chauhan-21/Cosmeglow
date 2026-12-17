@@ -18,6 +18,7 @@ import { compressImage } from '../util/image.util';
 import UserAvatar from '../components/common/UserAvatar';
 import ImageLightbox from '../components/common/ImageLightbox';
 import type { Product } from '../types';
+import RequiredMark from '../components/common/RequiredMark';
 
 const renderVideoPlayer = (url: string) => {
   if (!url) return null;
@@ -46,6 +47,7 @@ interface Review {
   createdAt: string;
 }
 
+const REVIEWS_PER_PAGE = 10;
 const MAX_REVIEW_PHOTOS = 5;
 const REVIEW_PHOTO_TYPES = ['image/jpeg', 'image/jpg', 'image/png', 'image/webp'];
 
@@ -54,7 +56,16 @@ interface ReviewsData {
   averageRating: number;
   totalReviews: number;
   ratingCounts: { 1: number; 2: number; 3: number; 4: number; 5: number };
+  /** More reviews are left on the server after the ones loaded so far */
+  hasMore: boolean;
 }
+
+const fetchReviewsPage = async (productId: string, skip = 0): Promise<ReviewsData> => {
+  const res = await fetch(`${API_BASE_URL}/products/${productId}/reviews?limit=${REVIEWS_PER_PAGE}&skip=${skip}`);
+  if (!res.ok) throw new Error('Failed to fetch reviews');
+  const data = await res.json();
+  return { ...data, hasMore: skip + data.reviews.length < data.totalReviews };
+};
 
 interface DescriptionBannerItemProps {
   url: string;
@@ -121,6 +132,7 @@ const ProductDetailContent: React.FC = () => {
   // Reviews state
   const [reviewsData, setReviewsData] = useState<ReviewsData | null>(null);
   const [reviewsLoading, setReviewsLoading] = useState(false);
+  const [loadingMoreReviews, setLoadingMoreReviews] = useState(false);
   const [showReviewForm, setShowReviewForm] = useState(false);
   const [newReview, setNewReview] = useState<{ rating: number; title: string; content: string; images: string[] }>({
     rating: 5,
@@ -179,18 +191,33 @@ const ProductDetailContent: React.FC = () => {
     const fetchReviews = async () => {
       setReviewsLoading(true);
       try {
-        const res = await fetch(`${API_BASE_URL}/products/${id}/reviews`);
-        if (!res.ok) throw new Error('Failed to fetch reviews');
-        const data = await res.json();
-        setReviewsData(data);
+        setReviewsData(await fetchReviewsPage(id));
       } catch {
-        setReviewsData({ reviews: [], averageRating: 0, totalReviews: 0, ratingCounts: { 1: 0, 2: 0, 3: 0, 4: 0, 5: 0 } });
+        setReviewsData({ reviews: [], averageRating: 0, totalReviews: 0, ratingCounts: { 1: 0, 2: 0, 3: 0, 4: 0, 5: 0 }, hasMore: false });
       } finally {
         setReviewsLoading(false);
       }
     };
     fetchReviews();
   }, [id]);
+
+  const loadMoreReviews = async () => {
+    if (!id || !reviewsData || loadingMoreReviews) return;
+    setLoadingMoreReviews(true);
+    try {
+      const next = await fetchReviewsPage(id, reviewsData.reviews.length);
+      setReviewsData((prev) => {
+        if (!prev) return next;
+        // A review posted meanwhile shifts the pages, so skip any already shown
+        const shown = new Set(prev.reviews.map((r) => r._id));
+        return { ...next, reviews: [...prev.reviews, ...next.reviews.filter((r) => !shown.has(r._id))] };
+      });
+    } catch {
+      toast.error('Could not load more reviews. Please try again.');
+    } finally {
+      setLoadingMoreReviews(false);
+    }
+  };
 
   const handleReviewPhotos = async (files: FileList | null) => {
     if (!files || files.length === 0) return;
@@ -259,8 +286,7 @@ const ProductDetailContent: React.FC = () => {
       setShowReviewForm(false);
       setNewReview({ rating: 5, title: '', content: '', images: [] });
       // Re-fetch reviews
-      const updated = await fetch(`${API_BASE_URL}/products/${id}/reviews`);
-      if (updated.ok) setReviewsData(await updated.json());
+      if (id) setReviewsData(await fetchReviewsPage(id));
     } catch (err: any) {
       toast.error(err.message || 'Failed to submit review.');
     } finally {
@@ -881,7 +907,7 @@ const ProductDetailContent: React.FC = () => {
                     {/* Star rating input */}
                     <div>
                       <label className="block text-xs font-semibold text-gray-500 uppercase tracking-wider mb-2 font-display">
-                        Your Rating
+                        Your Rating <RequiredMark />
                       </label>
                       <div className="flex gap-1">
                         {[1, 2, 3, 4, 5].map((star) => (
@@ -907,7 +933,7 @@ const ProductDetailContent: React.FC = () => {
                     {/* Title input */}
                     <div>
                       <label className="block text-xs font-semibold text-gray-500 uppercase tracking-wider mb-1.5 font-display">
-                        Review Title
+                        Review Title <RequiredMark />
                       </label>
                       <input
                         type="text"
@@ -922,7 +948,7 @@ const ProductDetailContent: React.FC = () => {
                     {/* Content textarea */}
                     <div>
                       <label className="block text-xs font-semibold text-gray-500 uppercase tracking-wider mb-1.5 font-display">
-                        Your Review
+                        Your Review <RequiredMark />
                       </label>
                       <textarea
                         value={newReview.content}
@@ -1045,6 +1071,23 @@ const ProductDetailContent: React.FC = () => {
                         </div>
                       </div>
                     ))}
+
+                    {reviewsData.hasMore && (
+                      <div className="pt-2 flex flex-col items-center gap-3">
+                        <p className="text-xs text-gray-500 font-sans">
+                          Showing {reviewsData.reviews.length} of {reviewsData.totalReviews} reviews
+                        </p>
+                        <button
+                          type="button"
+                          onClick={loadMoreReviews}
+                          disabled={loadingMoreReviews}
+                          className="inline-flex items-center justify-center gap-2 min-h-11 px-7 rounded-full border border-primary text-primary text-sm font-semibold font-sans hover:bg-primary hover:text-white transition-colors disabled:opacity-60 disabled:cursor-not-allowed cursor-pointer"
+                        >
+                          {loadingMoreReviews && <Loader2 size={16} className="animate-spin" />}
+                          {loadingMoreReviews ? 'Loading...' : 'Load More Reviews'}
+                        </button>
+                      </div>
+                    )}
                   </div>
                 )}
               </>

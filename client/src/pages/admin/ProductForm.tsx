@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
-import { ArrowLeft, X, Video, ExternalLink } from 'lucide-react';
-import { useNavigate, useParams } from 'react-router-dom';
+import { ExternalLink, X } from 'lucide-react';
+import { useLocation, useNavigate, useParams } from 'react-router-dom';
 import { toast } from 'sonner';
 import { useFormik } from 'formik';
 import * as Yup from 'yup';
@@ -11,6 +11,14 @@ import { useAuth } from '../../context/AuthContext';
 import { fetchPublicProductById } from '../../services/products';
 import { API_BASE_URL } from '../../config';
 import Select from '../../components/admin/Select';
+import BackLink from '../../components/admin/BackLink';
+import Field from '../../components/admin/Field';
+import IconButton from '../../components/admin/IconButton';
+import ImageUpload from '../../components/admin/ImageUpload';
+import UploadButton from '../../components/admin/UploadButton';
+import ToggleRow from '../../components/admin/ToggleRow';
+import SaveBar from '../../components/admin/SaveBar';
+import { PageLoading, PageMessage } from '../../components/admin/PageState';
 import { useStore } from '../../context/StoreContext';
 import { deleteMedia } from '../../services/media';
 import { VideoPlayer, parseVideoUrl } from '../../util/video.util';
@@ -18,11 +26,13 @@ import { compressImage } from '../../util/image.util';
 
 const ProductForm: React.FC = () => {
   const navigate = useNavigate();
+  const location = useLocation();
   const { id } = useParams();
   const isEdit = !!id;
   const { accessToken } = useAuth();
   const { categories, refreshCategories, refreshProducts } = useStore();
   const [loading, setLoading] = useState(isEdit);
+  const [loadFailed, setLoadFailed] = useState(false);
 
   useEffect(() => {
     if (categories.length === 0) {
@@ -66,7 +76,6 @@ const ProductForm: React.FC = () => {
     sku: Yup.string().required('SKU is required'),
     status: Yup.string().required('Status is required'),
     image: Yup.string().required('Product main image is required'),
-    hoverImage: Yup.string().nullable(),
     ingredientsText: Yup.string().nullable(),
     volume: Yup.string().required('Product volume is required'),
     video: Yup.string().nullable(),
@@ -76,7 +85,8 @@ const ProductForm: React.FC = () => {
     initialValues: {
       name: '',
       description: '',
-      category: '',
+      // "Add product" on a category page starts with that category
+      category: (location.state as { defaultCategory?: string } | null)?.defaultCategory || '',
       price: '',
       oldPrice: '',
       discount: '',
@@ -86,7 +96,6 @@ const ProductForm: React.FC = () => {
       isBestSeller: false,
       isNewArrival: false,
       image: '',
-      hoverImage: '',
       ingredientsText: '',
       volume: '50ml',
       video: '',
@@ -126,7 +135,8 @@ const ProductForm: React.FC = () => {
             isBestSeller: values.isBestSeller,
             isNewArrival: values.isNewArrival,
             image: values.image,
-            hoverImage: values.hoverImage || values.image,
+            // The store has no hover effect; the server still keeps this field
+            hoverImage: values.image,
             volume: values.volume,
             video: values.video || '',
             images: galleryImages.filter((img) => img.url),
@@ -157,7 +167,7 @@ const ProductForm: React.FC = () => {
     }
   });
 
-  const handleImageUpload = async (file: File, field: 'image' | 'hoverImage' | number) => {
+  const handleImageUpload = async (file: File, field: 'image' | number) => {
     if (!file) return;
 
     const allowedTypes = ['image/jpeg', 'image/jpg', 'image/png', 'image/webp'];
@@ -201,11 +211,7 @@ const ProductForm: React.FC = () => {
           await deleteMedia(formik.values.image, accessToken);
           formik.setFieldValue('image', uploadedUrl);
           toast.success('Product image uploaded successfully');
-        } else if (field === 'hoverImage') {
-          await deleteMedia(formik.values.hoverImage, accessToken);
-          formik.setFieldValue('hoverImage', uploadedUrl);
-          toast.success('Hover image uploaded successfully');
-        } else if (typeof field === 'number') {
+        } else {
           await deleteMedia(galleryImages[field]?.url, accessToken);
           setGalleryImages(prev => {
             const updated = [...prev];
@@ -226,19 +232,15 @@ const ProductForm: React.FC = () => {
     }
   };
 
-  const handleAddMoreImage = () => {
-    setGalleryImages(prev => [...prev, { public_id: '', url: '' }]);
-  };
-
   const handleRemoveGalleryImage = async (index: number) => {
     await deleteMedia(galleryImages[index].url, accessToken);
     setGalleryImages(prev => prev.filter((_, i) => i !== index));
   };
 
-  const handleClearImage = async (field: 'image' | 'hoverImage') => {
-    await deleteMedia(formik.values[field], accessToken);
-    formik.setFieldValue(field, '');
-    toast.info(`${field === 'image' ? 'Product' : 'Hover'} image cleared.`);
+  const handleClearImage = async () => {
+    await deleteMedia(formik.values.image, accessToken);
+    formik.setFieldValue('image', '');
+    toast.info('Product image cleared.');
   };
 
   const handleVideoUpload = async (file: File) => {
@@ -290,19 +292,6 @@ const ProductForm: React.FC = () => {
     }
   };
 
-  const renderVideoPreview = (url: string) => {
-    return (
-      <VideoPlayer
-        url={url}
-        className="w-full h-full border-0 object-contain bg-black"
-        autoPlay={false}
-        muted={true}
-        controls={true}
-        title="Product Video Preview"
-      />
-    );
-  };
-
   useEffect(() => {
     if (isEdit && id && accessToken) {
       const fetchProduct = async () => {
@@ -322,8 +311,6 @@ const ProductForm: React.FC = () => {
               isBestSeller: Boolean(product.isBestSeller),
               isNewArrival: Boolean(product.isNewArrival ?? product.isNew),
               image: product.image,
-              // Without a hover image of its own, a product is saved with its main image
-              hoverImage: product.hoverImage !== product.image ? product.hoverImage || '' : '',
               ingredientsText: product.ingredients?.join('\n') || '',
               volume: product.volume || '50ml',
               video: product.video || '',
@@ -334,16 +321,25 @@ const ProductForm: React.FC = () => {
 
             setDescriptionBanners(product.descriptionBanners || []);
 
-            const formattedImages = (product.images || []).map((img: any) => {
+            const formattedImages: GalleryImage[] = (product.images || []).map((img: any) => {
               if (typeof img === 'string') {
                 return { public_id: '', url: img };
               }
               return { public_id: img.public_id || '', url: img.url || '' };
             });
+            // Older products have a separate hover photo. The product page shows it with the
+            // gallery, so it is listed there and can be replaced or removed.
+            const hoverPhoto = product.hoverImage;
+            if (hoverPhoto && hoverPhoto !== product.image && !formattedImages.some((img) => img.url === hoverPhoto)) {
+              formattedImages.unshift({ public_id: '', url: hoverPhoto });
+            }
             setGalleryImages(formattedImages);
+          } else {
+            setLoadFailed(true);
           }
         } catch (error) {
           console.error('Error fetching product:', error);
+          setLoadFailed(true);
         } finally {
           setLoading(false);
         }
@@ -353,689 +349,317 @@ const ProductForm: React.FC = () => {
     }
   }, [isEdit, id, accessToken]);
 
+  const uploadDescriptionBanner = async (file: File) => {
+    setUploadingDescBanner(true);
+    try {
+      const formData = new FormData();
+      formData.append('image', await compressImage(file, 1400, 0.7));
+      formData.append('folder', 'CosmeGlow/description-banners');
+      const response = await fetch(`${API_BASE_URL}/admin/upload`, {
+        method: 'POST',
+        headers: { 'Authorization': `Bearer ${accessToken}` },
+        body: formData
+      });
+      const data = await response.json().catch(() => ({}));
+      if (response.ok) {
+        setDescriptionBanners((prev) => [...prev, data.url]);
+        toast.success('Banner added');
+      } else {
+        toast.error(data.message || 'Failed to upload banner');
+      }
+    } catch (error) {
+      console.error('Banner Upload Error:', error);
+      toast.error('Failed to upload banner');
+    } finally {
+      setUploadingDescBanner(false);
+    }
+  };
 
-  if (loading) {
+  const removeDescriptionBanner = (index: number) => {
+    deleteMedia(descriptionBanners[index], accessToken);
+    setDescriptionBanners((prev) => prev.filter((_, i) => i !== index));
+  };
+
+  const removeVideo = async () => {
+    await deleteMedia(formik.values.video, accessToken);
+    formik.setFieldValue('video', '');
+  };
+
+  const handleSubmit = async (event: React.FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    const form = event.currentTarget;
+    const errors = await formik.validateForm();
+    await formik.submitForm();
+    if (Object.keys(errors).length === 0) return;
+    // The first wrong field may be far above the save button
+    toast.error('Please check the marked fields.');
+    (Array.from(form.elements) as HTMLElement[]).find((element) => element.id in errors)?.focus();
+  };
+
+  if (loading || loadFailed) {
     return (
-      <AdminLayout title="Edit Product">
-        <div className="flex items-center justify-center min-h-[400px]">
-          <div className="w-10 h-10 border-4 border-indigo-100 border-t-indigo-600 rounded-full animate-spin" />
-        </div>
+      <AdminLayout title="Edit product">
+        <BackLink to="/admin/products">Products</BackLink>
+        {loading ? <PageLoading /> : <PageMessage>This product could not be loaded. It may have been deleted.</PageMessage>}
       </AdminLayout>
     );
   }
 
+  type FieldName = keyof typeof formik.values & string;
+
+  const errorOf = (name: FieldName) => (formik.touched[name] && formik.errors[name]) || '';
+
+  /** Text box with its label and error, connected to the form */
+  const renderInput = (
+    name: FieldName,
+    label: string,
+    { className, hint, rows, required, ...props }: React.InputHTMLAttributes<HTMLInputElement> & { hint?: string; rows?: number } = {}
+  ) => {
+    const shared = {
+      id: name,
+      name,
+      value: formik.values[name] as string,
+      onChange: formik.handleChange,
+      onBlur: formik.handleBlur,
+      placeholder: props.placeholder,
+      'aria-invalid': Boolean(errorOf(name)),
+      className: 'w-full',
+    };
+    return (
+      <Field label={label} required={required} htmlFor={name} error={errorOf(name)} hint={hint} className={className}>
+        {rows ? <textarea {...shared} rows={rows} /> : <input type="text" {...props} {...shared} />}
+      </Field>
+    );
+  };
+
   return (
-    <AdminLayout title={isEdit ? 'Edit Product' : 'Create Product'}>
-      <div className="space-y-6">
-        <div className="flex items-center gap-4">
-          <Button type="button" variant="ghost" icon={ArrowLeft} onClick={() => navigate('/admin/products')}>
-            Back
-          </Button>
+    <AdminLayout title={isEdit ? 'Edit product' : 'Add product'}>
+      <BackLink to="/admin/products">Products</BackLink>
+
+      <form onSubmit={handleSubmit} noValidate>
+        <div className="grid grid-cols-1 lg:grid-cols-3 gap-4 sm:gap-6 items-start">
+          <div className="lg:col-span-2 space-y-4 sm:space-y-6 min-w-0">
+            <Card title="Basic details">
+              <div className="space-y-4">
+                {renderInput('name', 'Name', { required: true })}
+                {renderInput('description', 'Description', { rows: 6, required: true })}
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                  <Field label="Category" required htmlFor="category" error={errorOf('category')}>
+                    <Select
+                      id="category"
+                      value={formik.values.category}
+                      onChange={(val) => formik.setFieldValue('category', val)}
+                      error={Boolean(errorOf('category'))}
+                      placeholder="Choose a category"
+                      options={categories.map((cat) => ({
+                        value: cat._id || cat.id,
+                        label: cat.isActive ? cat.name : `${cat.name} (hidden)`
+                      }))}
+                    />
+                  </Field>
+                  {renderInput('volume', 'Size', { placeholder: '50ml', required: true })}
+                  {renderInput('sku', 'SKU', { placeholder: 'SKU-001', required: true })}
+                </div>
+              </div>
+            </Card>
+
+            <Card title="Price and stock">
+              <div className="grid grid-cols-2 gap-4">
+                {renderInput('price', 'Price (₹)', { type: 'number', min: 0, step: '0.01', required: true })}
+                {renderInput('oldPrice', 'Old price (₹)', {
+                  type: 'number',
+                  min: 0,
+                  step: '0.01',
+                  hint: 'Shown crossed out.',
+                })}
+                {renderInput('discount', 'Discount (%)', { type: 'number', min: 0, max: 100 })}
+                {renderInput('stock', 'Stock', { type: 'number', min: 0, required: true })}
+              </div>
+            </Card>
+
+            <Card title="Product page text">
+              <div className="space-y-4">
+                {renderInput('whyLoveItText', "Why you'll love it", { rows: 4, hint: 'One point per line.' })}
+                {renderInput('directionOfUse', 'How to use', { rows: 4 })}
+                {renderInput('ingredientsText', 'Ingredients', { rows: 4, hint: 'One per line, or separated by commas.' })}
+                {renderInput('additionalInfo', 'Additional information', {
+                  rows: 4,
+                  placeholder: 'Storage, country of origin, manufacturer...',
+                })}
+              </div>
+            </Card>
+
+            <Card
+              title="Description banners"
+              subtitle="Wide pictures under the description on the product page"
+              action={
+                <UploadButton size="sm" uploading={uploadingDescBanner} onFiles={([file]) => uploadDescriptionBanner(file)}>
+                  Add
+                </UploadButton>
+              }
+            >
+              {descriptionBanners.length > 0 ? (
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  {descriptionBanners.map((url, index) => (
+                    <div key={url} className="relative rounded-lg overflow-hidden border border-slate-200 bg-slate-50">
+                      <img src={url} alt={`Banner ${index + 1}`} className="w-full h-28 object-cover" />
+                      <IconButton
+                        icon={X}
+                        label={`Remove banner ${index + 1}`}
+                        tone="danger"
+                        onClick={() => removeDescriptionBanner(index)}
+                        className="absolute top-1.5 right-1.5 bg-white/95 border border-slate-200"
+                      />
+                    </div>
+                  ))}
+                </div>
+              ) : (
+                <p className="text-sm text-slate-500">No banners yet.</p>
+              )}
+            </Card>
+          </div>
+
+          <div className="space-y-4 sm:space-y-6 min-w-0">
+            <Card title="Visibility">
+              <div className="space-y-4">
+                <Field label="Status" required htmlFor="status" error={errorOf('status')}>
+                  <Select
+                    id="status"
+                    value={formik.values.status}
+                    onChange={(val) => formik.setFieldValue('status', val)}
+                    options={[
+                      { value: 'active', label: 'Shown in store' },
+                      { value: 'inactive', label: 'Hidden' }
+                    ]}
+                  />
+                </Field>
+                <ToggleRow
+                  label="Best seller"
+                  checked={formik.values.isBestSeller}
+                  onChange={(checked) => formik.setFieldValue('isBestSeller', checked)}
+                />
+                <ToggleRow
+                  label="New arrival"
+                  checked={formik.values.isNewArrival}
+                  onChange={(checked) => formik.setFieldValue('isNewArrival', checked)}
+                />
+              </div>
+            </Card>
+
+            <Card title="Photos" subtitle="JPG, PNG or WEBP up to 5 MB">
+              <div className="space-y-4">
+                <Field label="Main" required error={errorOf('image')}>
+                  <ImageUpload
+                    id="image"
+                    label="main photo"
+                    value={formik.values.image}
+                    onFile={(file) => handleImageUpload(file, 'image')}
+                    onRemove={handleClearImage}
+                    uploading={uploadingField === 'image'}
+                    error={Boolean(errorOf('image'))}
+                    shape="aspect-[4/3]"
+                  />
+                </Field>
+                <Field label="Gallery">
+                  <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-2 gap-3">
+                    {galleryImages.map((image, index) => (
+                      <ImageUpload
+                        key={image.url || index}
+                        label={`gallery photo ${index + 1}`}
+                        value={image.url}
+                        onFile={(file) => handleImageUpload(file, index)}
+                        onRemove={() => handleRemoveGalleryImage(index)}
+                        uploading={uploadingField === `gallery-${index}`}
+                      />
+                    ))}
+                    <ImageUpload
+                      key="add"
+                      label="gallery photo"
+                      onFile={(file) => handleImageUpload(file, galleryImages.length)}
+                      uploading={uploadingField === `gallery-${galleryImages.length}`}
+                    />
+                  </div>
+                </Field>
+              </div>
+            </Card>
+
+            <Card title="Video">
+              <div className="space-y-3">
+                <Field label="Video link" htmlFor="video" hint="YouTube, Vimeo, Google Drive or a direct video link.">
+                  <input
+                    id="video"
+                    type="text"
+                    name="video"
+                    value={formik.values.video}
+                    onChange={(e) => {
+                      // People also paste the whole embed code; keep only its address
+                      const embed = e.target.value.match(/src=["']([^"']+)["']/i);
+                      formik.setFieldValue('video', embed?.[1] || e.target.value);
+                    }}
+                    onBlur={formik.handleBlur}
+                    className="w-full"
+                    placeholder="https://"
+                  />
+                </Field>
+
+                {formik.values.video && (
+                  <div>
+                    <div className="w-full aspect-video bg-black rounded-lg overflow-hidden">
+                      <VideoPlayer
+                        url={formik.values.video}
+                        className="w-full h-full border-0 object-contain bg-black"
+                        autoPlay={false}
+                        muted={true}
+                        controls={true}
+                        title="Product Video Preview"
+                      />
+                    </div>
+                    <div className="flex items-center justify-between gap-2 mt-2">
+                      <span className="text-xs text-slate-500">
+                        {parseVideoUrl(formik.values.video)?.platformName || 'Video'}
+                      </span>
+                      <span className="flex">
+                        <IconButton
+                          icon={ExternalLink}
+                          label="Open video in a new tab"
+                          onClick={() =>
+                            window.open(
+                              parseVideoUrl(formik.values.video)?.originalUrl || formik.values.video,
+                              '_blank',
+                              'noopener'
+                            )
+                          }
+                        />
+                        <IconButton icon={X} label="Remove video" tone="danger" onClick={removeVideo} />
+                      </span>
+                    </div>
+                  </div>
+                )}
+
+                <UploadButton
+                  accept="video/mp4,video/webm,video/ogg,video/quicktime"
+                  uploading={uploadingField === 'video'}
+                  onFiles={([file]) => handleVideoUpload(file)}
+                  className="w-full"
+                >
+                  Upload video (max 30 MB)
+                </UploadButton>
+              </div>
+            </Card>
+          </div>
         </div>
 
-        <form onSubmit={formik.handleSubmit} className="space-y-6">
-          <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-            <div className="lg:col-span-2 space-y-6">
-              <Card title="Product Details">
-                <div className="space-y-4">
-                  <div>
-                    <label className="block text-sm font-semibold text-gray-700 mb-2">Product Name</label>
-                    <input
-                      type="text"
-                      name="name"
-                      value={formik.values.name}
-                      onChange={formik.handleChange}
-                      onBlur={formik.handleBlur}
-                      className={`w-full px-4 py-3 border rounded-2xl focus:outline-none focus:ring-2 focus:ring-indigo-500/20 ${formik.touched.name && formik.errors.name ? 'border-red-500 focus:border-red-500' : 'border-gray-200 focus:border-indigo-500'
-                        }`}
-                      placeholder="Enter product name"
-                    />
-                    {formik.touched.name && formik.errors.name && (
-                      <p className="text-red-500 text-xs mt-1.5 font-medium pl-1">{formik.errors.name}</p>
-                    )}
-                  </div>
-
-                  <div>
-                    <label className="block text-sm font-semibold text-gray-700 mb-2">Description</label>
-                    <textarea
-                      name="description"
-                      value={formik.values.description}
-                      onChange={formik.handleChange}
-                      onBlur={formik.handleBlur}
-                      className={`w-full px-4 py-3 border rounded-2xl focus:outline-none focus:ring-2 focus:ring-indigo-500/20 min-h-[150px] resize-none ${formik.touched.description && formik.errors.description ? 'border-red-500 focus:border-red-500' : 'border-gray-200 focus:border-indigo-500'
-                        }`}
-                      placeholder="Enter product description"
-                    />
-                    {formik.touched.description && formik.errors.description && (
-                      <p className="text-red-500 text-xs mt-1.5 font-medium pl-1">{formik.errors.description}</p>
-                    )}
-                  </div>
-
-                  <div className="grid grid-cols-2 gap-4 items-end">
-                    <div>
-                      <label className="block text-sm font-semibold text-gray-700 mb-2">Hover Image</label>
-                      <div className="border-2 border-dashed border-gray-200 rounded-2xl p-2.5 text-center hover:border-indigo-500/50 transition-colors relative bg-gray-50/20 overflow-hidden h-[120px] flex flex-col items-center justify-center">
-                        {formik.values.hoverImage ? (
-                          <div className="relative w-full h-full group flex items-center justify-center">
-                            <img
-                              src={formik.values.hoverImage}
-                              alt="Hover Product"
-                              className="max-h-full max-w-full object-contain rounded-xl bg-white"
-                            />
-                            <button
-                              type="button"
-                              onClick={() => handleClearImage('hoverImage')}
-                              className="absolute top-1 right-1 p-1 rounded-full bg-red-600 text-white hover:bg-red-700 shadow-md transition-colors cursor-pointer focus:outline-none z-20"
-                              title="Clear Image"
-                            >
-                              <X size={10} />
-                            </button>
-                            <div className="absolute inset-0 bg-black/40 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center rounded-xl">
-                              <label className="text-white text-[9px] font-semibold cursor-pointer px-2.5 py-1.5 bg-black/60 rounded-full">
-                                Change Image
-                                <input
-                                  type="file"
-                                  accept="image/*"
-                                  className="hidden"
-                                  onChange={(e) => {
-                                    const file = e.target.files?.[0];
-                                    if (file) handleImageUpload(file, 'hoverImage');
-                                    e.target.value = '';
-                                  }}
-                                />
-                              </label>
-                            </div>
-                          </div>
-                        ) : (
-                          <label className="flex flex-col items-center justify-center cursor-pointer w-full h-full py-2">
-                            <span className="w-7 h-7 rounded-full bg-indigo-50 text-indigo-650 flex items-center justify-center mb-1">
-                              <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" strokeWidth={2} stroke="currentColor" className="w-4 h-4">
-                                <path strokeLinecap="round" strokeLinejoin="round" d="M12 16.5V9.75m0 0l3 3m-3-3l-3 3M6.75 19.5a4.5 4.5 0 01-1.41-8.775 5.25 5.25 0 0110.233-2.33 3 3 0 013.758 3.848A3.752 3.752 0 0118 19.5H6.75z" />
-                              </svg>
-                            </span>
-                            <span className="text-[10px] font-semibold text-gray-650">Upload Hover Image</span>
-                            <input
-                              type="file"
-                              accept="image/*"
-                              className="hidden"
-                              onChange={(e) => {
-                                const file = e.target.files?.[0];
-                                if (file) handleImageUpload(file, 'hoverImage');
-                                e.target.value = '';
-                              }}
-                            />
-                          </label>
-                        )}
-                        {uploadingField === 'hoverImage' && (
-                          <div className="absolute inset-0 bg-white/80 flex items-center justify-center z-10">
-                            <div className="w-5 h-5 border-2 border-indigo-100 border-t-indigo-600 rounded-full animate-spin" />
-                          </div>
-                        )}
-                      </div>
-                    </div>
-
-                    <div>
-                      <label className="block text-sm font-semibold text-gray-700 mb-2">Discount (%)</label>
-                      <input
-                        type="number"
-                        name="discount"
-                        min="0"
-                        max="100"
-                        value={formik.values.discount}
-                        onChange={formik.handleChange}
-                        onBlur={formik.handleBlur}
-                        className={`w-full px-4 py-3 border rounded-2xl focus:outline-none focus:ring-2 focus:ring-indigo-500/20 ${formik.touched.discount && formik.errors.discount ? 'border-red-500 focus:border-red-500' : 'border-gray-200 focus:border-indigo-500'
-                          }`}
-                        placeholder="15"
-                      />
-                      {formik.touched.discount && formik.errors.discount && (
-                        <p className="text-red-500 text-xs mt-1.5 font-medium pl-1">{formik.errors.discount}</p>
-                      )}
-                    </div>
-                  </div>
-
-                  <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-                    <div>
-                      <label className="block text-sm font-semibold text-gray-700 mb-2">Category</label>
-                      <Select
-                        value={formik.values.category}
-                        onChange={(val) => formik.setFieldValue('category', val)}
-                        error={Boolean(formik.touched.category && formik.errors.category)}
-                        placeholder="Select category"
-                        options={categories.map((cat) => ({
-                          value: cat._id || cat.id,
-                          label: cat.isActive ? cat.name : `${cat.name} (Hidden on Shop)`
-                        }))}
-                      />
-                      {formik.touched.category && formik.errors.category && (
-                        <p className="text-red-500 text-xs mt-1.5 font-medium pl-1">{formik.errors.category}</p>
-                      )}
-                    </div>
-
-                    <div>
-                      <label className="block text-sm font-semibold text-gray-700 mb-2">Volume</label>
-                      <input
-                        type="text"
-                        name="volume"
-                        value={formik.values.volume}
-                        onChange={formik.handleChange}
-                        onBlur={formik.handleBlur}
-                        className={`w-full px-4 py-3 border rounded-2xl focus:outline-none focus:ring-2 focus:ring-indigo-500/20 ${formik.touched.volume && formik.errors.volume ? 'border-red-500 focus:border-red-500' : 'border-gray-200 focus:border-indigo-500'
-                          }`}
-                        placeholder="e.g. 50ml, 100ml"
-                      />
-                      {formik.touched.volume && formik.errors.volume && (
-                        <p className="text-red-500 text-xs mt-1.5 font-medium pl-1">{formik.errors.volume}</p>
-                      )}
-                    </div>
-
-                    <div>
-                      <label className="block text-sm font-semibold text-gray-700 mb-2">SKU</label>
-                      <input
-                        type="text"
-                        name="sku"
-                        value={formik.values.sku}
-                        onChange={formik.handleChange}
-                        onBlur={formik.handleBlur}
-                        className={`w-full px-4 py-3 border rounded-2xl focus:outline-none focus:ring-2 focus:ring-indigo-500/20 ${formik.touched.sku && formik.errors.sku ? 'border-red-500 focus:border-red-500' : 'border-gray-200 focus:border-indigo-500'
-                          }`}
-                        placeholder="SKU-001"
-                      />
-                      {formik.touched.sku && formik.errors.sku && (
-                        <p className="text-red-500 text-xs mt-1.5 font-medium pl-1">{formik.errors.sku}</p>
-                      )}
-                    </div>
-                  </div>
-                </div>
-              </Card>
-
-              <Card title="Pricing & Inventory">
-                <div className="grid grid-cols-2 gap-4">
-                  <div>
-                    <label className="block text-sm font-semibold text-gray-700 mb-2">Price (Rs)</label>
-                    <input
-                      type="number"
-                      name="price"
-                      step="0.01"
-                      value={formik.values.price}
-                      onChange={formik.handleChange}
-                      onBlur={formik.handleBlur}
-                      className={`w-full px-4 py-3 border rounded-2xl focus:outline-none focus:ring-2 focus:ring-indigo-500/20 ${formik.touched.price && formik.errors.price ? 'border-red-500 focus:border-red-500' : 'border-gray-200 focus:border-indigo-500'
-                        }`}
-                      placeholder="85.00"
-                    />
-                    {formik.touched.price && formik.errors.price && (
-                      <p className="text-red-500 text-xs mt-1.5 font-medium pl-1">{formik.errors.price}</p>
-                    )}
-                  </div>
-
-                  <div>
-                    <label className="block text-sm font-semibold text-gray-700 mb-2">Compare At Price (Rs)</label>
-                    <input
-                      type="number"
-                      name="oldPrice"
-                      step="0.01"
-                      value={formik.values.oldPrice}
-                      onChange={formik.handleChange}
-                      onBlur={formik.handleBlur}
-                      className={`w-full px-4 py-3 border rounded-2xl focus:outline-none focus:ring-2 focus:ring-indigo-500/20 ${formik.touched.oldPrice && formik.errors.oldPrice ? 'border-red-500 focus:border-red-500' : 'border-gray-200 focus:border-indigo-500'
-                        }`}
-                      placeholder="110.00"
-                    />
-                    {formik.touched.oldPrice && formik.errors.oldPrice && (
-                      <p className="text-red-500 text-xs mt-1.5 font-medium pl-1">{formik.errors.oldPrice}</p>
-                    )}
-                  </div>
-
-                  <div>
-                    <label className="block text-sm font-semibold text-gray-700 mb-2">Stock Quantity</label>
-                    <input
-                      type="number"
-                      name="stock"
-                      value={formik.values.stock}
-                      onChange={formik.handleChange}
-                      onBlur={formik.handleBlur}
-                      className={`w-full px-4 py-3 border rounded-2xl focus:outline-none focus:ring-2 focus:ring-indigo-500/20 ${formik.touched.stock && formik.errors.stock ? 'border-red-500 focus:border-red-500' : 'border-gray-200 focus:border-indigo-500'
-                        }`}
-                      placeholder="100"
-                    />
-                    {formik.touched.stock && formik.errors.stock && (
-                      <p className="text-red-500 text-xs mt-1.5 font-medium pl-1">{formik.errors.stock}</p>
-                    )}
-                  </div>
-
-                  <div>
-                    <label className="block text-sm font-semibold text-gray-700 mb-2">Status</label>
-                    <Select
-                      value={formik.values.status}
-                      onChange={(val) => formik.setFieldValue('status', val)}
-                      error={Boolean(formik.touched.status && formik.errors.status)}
-                      options={[
-                        { value: 'active', label: 'Visible (Active)' },
-                        { value: 'inactive', label: 'Hidden (Inactive)' }
-                      ]}
-                    />
-                    {formik.touched.status && formik.errors.status && (
-                      <p className="text-red-500 text-xs mt-1.5 font-medium pl-1">{formik.errors.status}</p>
-                    )}
-                  </div>
-                </div>
-              </Card>
-
-              <Card title="Product Details & Usage">
-                <div className="space-y-4">
-                  <div>
-                    <label className="block text-sm font-semibold text-gray-700 mb-2">Why you’ll love it? (One point per line)</label>
-                    <textarea
-                      name="whyLoveItText"
-                      value={formik.values.whyLoveItText}
-                      onChange={formik.handleChange}
-                      onBlur={formik.handleBlur}
-                      className="w-full px-4 py-3 border border-gray-200 rounded-2xl focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 min-h-[100px] resize-none font-sans text-xs"
-                      placeholder="e.g. Comes with a built-in cellular restoration formula&#10;Infused with 10% Bio-Peptides &amp; Ceramides&#10;Deeply hydrates and strengthens natural skin barrier"
-                    />
-                  </div>
-
-                  <div>
-                    <label className="block text-sm font-semibold text-gray-700 mb-2">Direction of Use</label>
-                    <textarea
-                      name="directionOfUse"
-                      value={formik.values.directionOfUse}
-                      onChange={formik.handleChange}
-                      onBlur={formik.handleBlur}
-                      className="w-full px-4 py-3 border border-gray-200 rounded-2xl focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 min-h-[100px] resize-none font-sans text-xs"
-                      placeholder="Instructions on how to apply and massage the formula..."
-                    />
-                  </div>
-
-                  <div>
-                    <label className="block text-sm font-semibold text-gray-700 mb-2">Ingredients</label>
-                    <textarea
-                      name="ingredientsText"
-                      value={formik.values.ingredientsText}
-                      onChange={formik.handleChange}
-                      onBlur={formik.handleBlur}
-                      className="w-full px-4 py-3 border border-gray-200 rounded-2xl focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 min-h-[100px] resize-none font-sans text-xs"
-                      placeholder="Ingredients list or one ingredient per line"
-                    />
-                  </div>
-
-                  <div>
-                    <label className="block text-sm font-semibold text-gray-700 mb-2">Additional Information</label>
-                    <textarea
-                      name="additionalInfo"
-                      value={formik.values.additionalInfo}
-                      onChange={formik.handleChange}
-                      onBlur={formik.handleBlur}
-                      className="w-full px-4 py-3 border border-gray-200 rounded-2xl focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 min-h-[90px] resize-none font-sans text-xs"
-                      placeholder="Net volume, storage, country of origin, manufacturing details..."
-                    />
-                  </div>
-                </div>
-              </Card>
-
-              {/* Description Banner Images Card */}
-              <Card title="Description Banner Images (Promo Graphics)">
-                <div className="space-y-3">
-                  <p className="text-xs text-gray-500 font-sans leading-normal">
-                    Upload full-width promo banner images displayed inside the product's <strong>Description</strong> tab (refer to Renee/brand promo layout). Multiple banners will be stacked vertically.
-                  </p>
-
-                  <div className="flex flex-wrap gap-2">
-                    <label className={`px-4 py-2 bg-slate-900 hover:bg-slate-800 text-white font-bold text-xs rounded-xl flex items-center justify-center gap-2 cursor-pointer shadow-xs transition select-none ${uploadingDescBanner ? 'opacity-85 cursor-wait' : ''}`}>
-                      {uploadingDescBanner ? (
-                        <>
-                          <div className="w-3.5 h-3.5 border-2 border-white/30 border-t-white rounded-full animate-spin" />
-                          <span>Uploading Banner...</span>
-                        </>
-                      ) : (
-                        <span>+ Add Description Banner</span>
-                      )}
-                      <input
-                        type="file"
-                        accept="image/*"
-                        disabled={uploadingDescBanner}
-                        onChange={async (e) => {
-                          const file = e.target.files?.[0];
-                          if (!file) return;
-                          setUploadingDescBanner(true);
-                          try {
-                            const compressed = await compressImage(file, 1400, 0.7);
-                            const formData = new FormData();
-                            formData.append('image', compressed);
-                            formData.append('folder', 'CosmeGlow/description-banners');
-                            const res = await fetch(`${API_BASE_URL}/admin/upload`, {
-                              method: 'POST',
-                              headers: { 'Authorization': `Bearer ${accessToken}` },
-                              body: formData
-                            });
-                            if (res.ok) {
-                              const data = await res.json();
-                              setDescriptionBanners((prev) => [...prev, data.url]);
-                              toast.success('Description banner added!');
-                            } else {
-                              toast.error('Failed to upload banner');
-                            }
-                          } catch (err) {
-                            toast.error('Upload error');
-                          } finally {
-                            setUploadingDescBanner(false);
-                            e.target.value = '';
-                          }
-                        }}
-                        className="hidden"
-                      />
-                    </label>
-                  </div>
-
-                  {descriptionBanners.length > 0 && (
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-2">
-                      {descriptionBanners.map((url, idx) => (
-                        <div key={idx} className="relative rounded-xl overflow-hidden border border-gray-200 group bg-slate-50">
-                          <img src={url} alt={`Banner ${idx + 1}`} className="w-full h-24 object-cover" />
-                          <button
-                            type="button"
-                            onClick={() => {
-                              deleteMedia(url, accessToken);
-                              setDescriptionBanners((prev) => prev.filter((_, i) => i !== idx));
-                            }}
-                            className="absolute top-2 right-2 p-1 bg-red-600 hover:bg-red-700 text-white rounded-full shadow-xs cursor-pointer"
-                            title="Remove Banner"
-                          >
-                            <X size={12} />
-                          </button>
-                        </div>
-                      ))}
-                    </div>
-                  )}
-                </div>
-              </Card>
-            </div>
-
-            <div className="space-y-6">
-              <Card title="Product Image">
-                <div className="space-y-4">
-                  <div className="border-2 border-dashed border-gray-200 rounded-2xl p-4 text-center hover:border-indigo-500/50 transition-colors relative bg-gray-50/10 overflow-hidden min-h-[160px] flex flex-col items-center justify-center">
-                    {formik.values.image ? (
-                      <div className="relative w-full h-full group flex items-center justify-center">
-                        <img
-                          src={formik.values.image}
-                          alt="Product"
-                          className="max-h-40 max-w-full object-contain rounded-xl bg-white"
-                        />
-                        <button
-                          type="button"
-                          onClick={() => handleClearImage('image')}
-                          className="absolute top-2 right-2 p-1.5 rounded-full bg-red-600 hover:bg-red-700 text-white shadow-md transition-colors cursor-pointer focus:outline-none z-20"
-                          title="Clear Image"
-                        >
-                          <X size={12} />
-                        </button>
-                        <div className="absolute inset-0 bg-black/40 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center rounded-xl">
-                          <label className="text-white text-xs font-semibold cursor-pointer px-4 py-2 bg-black/60 rounded-full">
-                            Change Image
-                            <input
-                              type="file"
-                              accept="image/*"
-                              className="hidden"
-                              onChange={(e) => {
-                                const file = e.target.files?.[0];
-                                if (file) handleImageUpload(file, 'image');
-                                e.target.value = '';
-                              }}
-                            />
-                          </label>
-                        </div>
-                      </div>
-                    ) : (
-                      <label className="flex flex-col items-center justify-center cursor-pointer w-full py-6">
-                        <span className="w-10 h-10 rounded-full bg-indigo-50 text-indigo-650 flex items-center justify-center mb-2">
-                          <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" strokeWidth={2} stroke="currentColor" className="w-5 h-5">
-                            <path strokeLinecap="round" strokeLinejoin="round" d="M12 16.5V9.75m0 0l3 3m-3-3l-3 3M6.75 19.5a4.5 4.5 0 01-1.41-8.775 5.25 5.25 0 0110.233-2.33 3 3 0 013.758 3.848A3.752 3.752 0 0118 19.5H6.75z" />
-                          </svg>
-                        </span>
-                        <span className="text-xs font-semibold text-gray-700">Click to upload main image</span>
-                        <span className="text-[10px] text-gray-400 mt-1">PNG, JPG, WEBP up to 5MB</span>
-                        <input
-                          type="file"
-                          accept="image/*"
-                          className="hidden"
-                          onChange={(e) => {
-                            const file = e.target.files?.[0];
-                            if (file) handleImageUpload(file, 'image');
-                            e.target.value = '';
-                          }}
-                        />
-                      </label>
-                    )}
-                    {uploadingField === 'image' && (
-                      <div className="absolute inset-0 bg-white/80 flex items-center justify-center z-10">
-                        <div className="w-6 h-6 border-2 border-indigo-100 border-t-indigo-600 rounded-full animate-spin" />
-                      </div>
-                    )}
-                  </div>
-                  {formik.touched.image && formik.errors.image && (
-                    <p className="text-red-500 text-xs mt-1 font-medium text-center">{formik.errors.image}</p>
-                  )}
-                </div>
-              </Card>
-
-              {/* Product Gallery Images Card */}
-              <Card title="Product Gallery Images">
-                <div className="space-y-4">
-                  <div className="grid grid-cols-2 gap-4">
-                    {galleryImages.map((galleryImg, index) => (
-                      <div key={index} className="border border-gray-200 rounded-2xl p-3 text-center relative bg-gray-50/20 overflow-hidden h-[120px] flex flex-col items-center justify-center">
-                        {galleryImg.url ? (
-                          <div className="relative w-full h-full group flex items-center justify-center">
-                            <img
-                              src={galleryImg.url}
-                              alt={`Gallery ${index + 1}`}
-                              className="max-h-20 max-w-full object-contain rounded-xl bg-white"
-                            />
-                            <div className="absolute inset-0 bg-black/40 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center rounded-xl">
-                              <button
-                                type="button"
-                                onClick={() => handleRemoveGalleryImage(index)}
-                                disabled={!!uploadingField}
-                                className="text-white text-xs font-semibold bg-red-600 hover:bg-red-700 transition-colors px-3 py-1.5 rounded-full cursor-pointer focus:outline-none shadow-sm"
-                              >
-                                Remove
-                              </button>
-                            </div>
-                          </div>
-                        ) : (
-                          <label className="flex flex-col items-center justify-center cursor-pointer w-full h-full">
-                            <span className="w-7 h-7 rounded-full bg-indigo-50 text-indigo-650 flex items-center justify-center mb-1">
-                              <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" strokeWidth={2} stroke="currentColor" className="w-4 h-4">
-                                <path strokeLinecap="round" strokeLinejoin="round" d="M12 16.5V9.75m0 0l3 3m-3-3l-3 3M6.75 19.5a4.5 4.5 0 01-1.41-8.775 5.25 5.25 0 0110.233-2.33 3 3 0 013.758 3.848A3.752 3.752 0 0118 19.5H6.75z" />
-                              </svg>
-                            </span>
-                            <span className="text-[10px] font-semibold text-gray-700">Upload image</span>
-                            <input
-                              type="file"
-                              accept="image/*"
-                              className="hidden"
-                              onChange={(e) => {
-                                const file = e.target.files?.[0];
-                                if (file) handleImageUpload(file, index);
-                                e.target.value = '';
-                              }}
-                            />
-                          </label>
-                        )}
-                        {uploadingField === `gallery-${index}` && (
-                          <div className="absolute inset-0 bg-white/80 flex items-center justify-center z-10">
-                            <div className="w-5 h-5 border-2 border-indigo-100 border-t-indigo-600 rounded-full animate-spin" />
-                          </div>
-                        )}
-                      </div>
-                    ))}
-                  </div>
-
-                  <button
-                    type="button"
-                    onClick={handleAddMoreImage}
-                    className="w-full border border-gray-200 hover:border-indigo-500/50 text-gray-700 hover:text-indigo-650 text-xs font-semibold py-2.5 rounded-xl flex items-center justify-center gap-1.5 transition-colors cursor-pointer bg-white"
-                  >
-                    <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" strokeWidth={2.5} stroke="currentColor" className="w-4 h-4">
-                      <path strokeLinecap="round" strokeLinejoin="round" d="M12 4.5v15m7.5-7.5h-15" />
-                    </svg>
-                    <span>Add More Image</span>
-                  </button>
-                </div>
-              </Card>
-
-              <Card title="Product Video (Optional)">
-                <div className="space-y-4">
-                  <div>
-                    <div className="flex items-center justify-between mb-2">
-                      <label className="block text-sm font-semibold text-gray-700">Video URL</label>
-                      {formik.values.video && (
-                        <span className="text-[11px] font-semibold px-2.5 py-0.5 rounded-full bg-indigo-50 text-indigo-600 border border-indigo-100 flex items-center gap-1">
-                          {parseVideoUrl(formik.values.video)?.platformName || 'Video Linked'}
-                        </span>
-                      )}
-                    </div>
-                    <input
-                      type="text"
-                      name="video"
-                      value={formik.values.video}
-                      onChange={(e) => {
-                        let val = e.target.value;
-                        const iframeMatch = val.match(/src=["']([^"']+)["']/i);
-                        if (iframeMatch && iframeMatch[1]) {
-                          val = iframeMatch[1];
-                        }
-                        formik.setFieldValue('video', val);
-                      }}
-                      onBlur={formik.handleBlur}
-                      className={`w-full px-4 py-3 border rounded-2xl focus:outline-none focus:ring-2 focus:ring-indigo-500/20 text-sm ${
-                        formik.touched.video && formik.errors.video ? 'border-red-500 focus:border-red-500' : 'border-gray-200 focus:border-indigo-500'
-                      }`}
-                      placeholder="Paste YouTube, Vimeo, Google Drive, or direct video URL"
-                    />
-                    <p className="text-[11px] text-gray-400 mt-1.5">
-                      Supports YouTube (standard, shorts, live, embed), Vimeo, Google Drive, and MP4/WebM videos.
-                    </p>
-                  </div>
-
-                  {formik.values.video ? (
-                    <div className="space-y-2">
-                      <div className="relative w-full aspect-video bg-black rounded-2xl overflow-hidden border border-gray-200 shadow-sm group">
-                        {renderVideoPreview(formik.values.video)}
-                        <div className="absolute top-2.5 right-2.5 flex items-center gap-1.5 z-20">
-                          <a
-                            href={parseVideoUrl(formik.values.video)?.originalUrl || formik.values.video}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            className="p-1.5 rounded-xl bg-black/60 hover:bg-black/80 text-white backdrop-blur-sm transition-all text-xs"
-                            title="Open Video in New Tab"
-                          >
-                            <ExternalLink size={14} />
-                          </a>
-                          <button
-                            type="button"
-                            onClick={async () => {
-                              await deleteMedia(formik.values.video, accessToken);
-                              formik.setFieldValue('video', '');
-                            }}
-                            className="p-1.5 rounded-xl bg-red-600 hover:bg-red-700 text-white shadow-md transition-colors cursor-pointer focus:outline-none"
-                            title="Remove Video"
-                          >
-                            <X size={14} />
-                          </button>
-                        </div>
-                      </div>
-                      <p className="text-[11px] text-emerald-600 font-medium flex items-center gap-1">
-                        ✓ Video is linked and will be previewed on the product storefront.
-                      </p>
-                    </div>
-                  ) : null}
-
-                  <div className="relative">
-                    <div className="relative flex py-1 items-center">
-                      <div className="flex-grow border-t border-gray-200"></div>
-                      <span className="flex-shrink mx-4 text-gray-400 text-xs font-semibold uppercase tracking-wider">
-                        {formik.values.video ? 'Or Replace With Upload' : 'Or Upload Video'}
-                      </span>
-                      <div className="flex-grow border-t border-gray-200"></div>
-                    </div>
-                  </div>
-
-                  <div className="border-2 border-dashed border-gray-200 rounded-2xl p-4 text-center hover:border-indigo-500/50 transition-colors relative bg-gray-50/10 overflow-hidden min-h-[100px] flex flex-col items-center justify-center">
-                    <label className="flex flex-col items-center justify-center cursor-pointer w-full py-2">
-                      <span className="w-9 h-9 rounded-full bg-indigo-50 text-indigo-650 flex items-center justify-center mb-1.5">
-                        <Video size={18} />
-                      </span>
-                      <span className="text-xs font-semibold text-gray-700">Click to upload product video file</span>
-                      <span className="text-[10px] text-gray-400 mt-0.5">MP4, WebM, MOV up to 30MB</span>
-                      <input
-                        type="file"
-                        accept="video/*"
-                        className="hidden"
-                        onChange={(e) => {
-                          const file = e.target.files?.[0];
-                          if (file) handleVideoUpload(file);
-                          e.target.value = '';
-                        }}
-                      />
-                    </label>
-
-                    {uploadingField === 'video' && (
-                      <div className="absolute inset-0 bg-white/80 backdrop-blur-xs flex items-center justify-center z-10">
-                        <div className="w-6 h-6 border-2 border-indigo-100 border-t-indigo-600 rounded-full animate-spin" />
-                      </div>
-                    )}
-                  </div>
-                </div>
-              </Card>
-
-              <Card title="Product Options">
-                <div className="space-y-4">
-                  <label className="flex items-center gap-3 cursor-pointer">
-                    <input
-                      type="checkbox"
-                      name="isBestSeller"
-                      checked={formik.values.isBestSeller}
-                      onChange={formik.handleChange}
-                      className="w-5 h-5 text-indigo-650 rounded focus:ring-primary"
-                    />
-                    <span className="text-sm font-medium text-gray-700">Mark as Best Seller</span>
-                  </label>
-
-                  <label className="flex items-center gap-3 cursor-pointer">
-                    <input
-                      type="checkbox"
-                      name="isNewArrival"
-                      checked={formik.values.isNewArrival}
-                      onChange={formik.handleChange}
-                      className="w-5 h-5 text-indigo-650 rounded focus:ring-primary"
-                    />
-                    <span className="text-sm font-medium text-gray-700">Mark as New</span>
-                  </label>
-                </div>
-              </Card>
-
-              <div className="flex gap-3">
-                <Button type="button" variant="secondary" className="flex-1" onClick={() => navigate('/admin/products')}>
-                  Cancel
-                </Button>
-                <Button
-                  type="submit"
-                  className="flex-1"
-                  disabled={formik.isSubmitting || isUploading}
-                >
-                  {isUploading ? 'Uploading...' : isEdit ? 'Update Product' : 'Create Product'}
-                </Button>
-              </div>
-            </div>
-          </div>
-        </form>
-      </div>
+        <SaveBar>
+          <Button variant="secondary" onClick={() => navigate('/admin/products')}>
+            Cancel
+          </Button>
+          <Button type="submit" loading={formik.isSubmitting} disabled={isUploading}>
+            {isUploading ? 'Uploading...' : isEdit ? 'Save changes' : 'Add product'}
+          </Button>
+        </SaveBar>
+      </form>
     </AdminLayout>
   );
 };
 
 export default ProductForm;
-

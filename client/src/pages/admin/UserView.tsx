@@ -1,12 +1,18 @@
 import React, { useEffect, useState } from 'react';
-import { ArrowLeft, Mail, Phone, CalendarDays, ShoppingBag, UserRound, MapPin } from 'lucide-react';
+import { Mail } from 'lucide-react';
 import { useNavigate, useParams } from 'react-router-dom';
 import AdminLayout from '../../components/admin/AdminLayout';
+import BackLink from '../../components/admin/BackLink';
 import Card from '../../components/admin/Card';
 import Button from '../../components/admin/Button';
+import DataTable from '../../components/admin/DataTable';
+import DetailList from '../../components/admin/DetailList';
 import StatusBadge from '../../components/admin/StatusBadge';
+import { PageLoading, PageMessage } from '../../components/admin/PageState';
+import UserAvatar from '../../components/common/UserAvatar';
 import { useAuth } from '../../context/AuthContext';
 import { API_BASE_URL } from '../../config';
+import { formatDate, formatPrice } from '../../util/format.util';
 
 const UserView: React.FC = () => {
   const navigate = useNavigate();
@@ -38,138 +44,104 @@ const UserView: React.FC = () => {
     loadUser();
   }, [id, accessToken]);
 
-  if (loading) {
+  if (loading || !user) {
     return (
-      <AdminLayout title="User View">
-        <div className="flex items-center justify-center min-h-100">
-          <div className="w-10 h-10 border-4 border-primary/20 border-t-primary rounded-full animate-spin" />
-        </div>
+      <AdminLayout title="User">
+        <BackLink to="/admin/users">Users</BackLink>
+        {loading ? <PageLoading /> : <PageMessage>This user does not exist or has been deleted.</PageMessage>}
       </AdminLayout>
     );
   }
 
-  if (!user) {
-    return (
-      <AdminLayout title="User View">
-        <Card>
-          <div className="text-center py-10 space-y-4">
-            <p className="text-gray-500">User not found.</p>
-            <Button type="button" variant="secondary" onClick={() => navigate('/admin/users')}>
-              Back to Users
-            </Button>
-          </div>
-        </Card>
-      </AdminLayout>
-    );
-  }
+  const orderColumns = [
+    {
+      key: 'orderNumber',
+      header: 'Order',
+      render: (order: any) => <span className="font-medium text-slate-900 whitespace-nowrap">{order.orderNumber}</span>,
+    },
+    {
+      key: 'createdAt',
+      header: 'Date',
+      render: (order: any) => <span className="whitespace-nowrap">{formatDate(order.createdAt)}</span>,
+    },
+    { key: 'total', header: 'Total', render: (order: any) => formatPrice(order.totals?.total) },
+    { key: 'status', header: 'Status', render: (order: any) => <StatusBadge status={order.status} /> },
+  ];
 
   return (
-    <AdminLayout title="User View">
-      <div className="space-y-6">
-        <div className="flex items-center justify-between gap-4">
-          <Button type="button" variant="ghost" icon={ArrowLeft} onClick={() => navigate('/admin/users')}>
-            Back
-          </Button>
-          <div className="flex items-center gap-2.5">
-            <Button
-              type="button"
-              icon={Mail}
-              onClick={() => navigate(`/admin/send-email?email=${encodeURIComponent(user.email)}&name=${encodeURIComponent(user.name || '')}`)}
-              className="bg-indigo-600 hover:bg-indigo-700 text-white text-xs px-3.5 py-2 shadow-xs"
-            >
-              Send Email
-            </Button>
-            <StatusBadge status={user.role === 'admin' ? 'active' : 'pending'} label={user.role === 'admin' ? 'Admin' : 'User'} />
-          </div>
-        </div>
+    <AdminLayout title={user.name || 'User'}>
+      <BackLink to="/admin/users">Users</BackLink>
 
-        <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-          <Card className="lg:col-span-2">
-            <div className="flex items-start gap-4 mb-6">
-              <div className="w-16 h-16 bg-gradient-to-tr from-indigo-500 to-indigo-650 text-white rounded-2xl flex items-center justify-center font-extrabold text-2xl shadow-md uppercase">
-                {user.name?.charAt(0) || 'U'}
+      <div className="grid grid-cols-1 lg:grid-cols-3 gap-4 sm:gap-6 items-start">
+        <div className="lg:col-span-2 space-y-4 sm:space-y-6 min-w-0">
+          <Card>
+            <div className="flex flex-wrap items-center gap-4">
+              <UserAvatar plain name={user.name} src={user.avatar} className="w-12 h-12 text-sm" />
+              <div className="flex-1 min-w-40">
+                <h2 className="text-base font-semibold text-slate-900">{user.name}</h2>
+                <p className="text-sm text-slate-500 break-words">{user.email}</p>
               </div>
-              <div>
-                <h1 className="text-2xl font-extrabold text-gray-900">{user.name}</h1>
-                <p className="text-xs text-gray-550 font-sans mt-0.5">Customer profile and historical details</p>
-              </div>
+              {user.email && (
+                <Button
+                  variant="secondary"
+                  icon={Mail}
+                  onClick={() =>
+                    navigate(
+                      `/admin/send-email?email=${encodeURIComponent(user.email)}&name=${encodeURIComponent(user.name || '')}`
+                    )
+                  }
+                >
+                  Send email
+                </Button>
+              )}
             </div>
-
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-4 text-sm">
-              <div className="flex items-center gap-3 bg-indigo-50 border border-indigo-100 rounded-xl px-4 py-3 font-sans text-xs font-semibold shadow-3xs text-indigo-800">
-                <Mail size={16} className="text-indigo-500" />
-                <span>{user.email}</span>
-              </div>
-              <div className="flex items-center gap-3 bg-emerald-50 border border-emerald-100 rounded-xl px-4 py-3 font-sans text-xs font-semibold shadow-3xs text-emerald-800">
-                <Phone size={16} className="text-emerald-500" />
-                <span>{user.phone || 'N/A'}</span>
-              </div>
-              <div className="flex items-center gap-3 bg-purple-50 border border-purple-100 rounded-xl px-4 py-3 font-sans text-xs font-semibold shadow-3xs text-purple-800">
-                <CalendarDays size={16} className="text-purple-500" />
-                <span>Joined {new Date(user.createdAt).toLocaleDateString()}</span>
-              </div>
-              <div className="flex items-center gap-3 bg-amber-50 border border-amber-100 rounded-xl px-4 py-3 font-sans text-xs font-semibold shadow-3xs text-amber-800">
-                <ShoppingBag size={16} className="text-amber-500" />
-                <span>{user.orders || 0} orders placed</span>
-              </div>
-            </div>
-
-            {user.recentOrders?.length > 0 && (
-              <div className="mt-8 space-y-4">
-                <h2 className="text-md font-bold text-gray-900 flex items-center gap-2"><UserRound size={17} className="text-indigo-600" /> Recent Activity & Orders</h2>
-                <div className="grid grid-cols-1 gap-3">
-                  {user.recentOrders.map((order: any) => (
-                    <div key={order._id} className="flex items-center justify-between p-4 rounded-2xl bg-slate-50/60 border border-slate-100/80 hover:bg-slate-100 hover:border-slate-200 transition duration-150">
-                      <div className="space-y-1">
-                        <span className="inline-flex items-center px-2.5 py-0.5 rounded-lg text-xs font-semibold bg-indigo-50 text-indigo-700 border border-indigo-100 shadow-3xs">
-                          {order.orderNumber}
-                        </span>
-                        <p className="text-xs text-gray-500 font-sans pl-1">Placed on {new Date(order.createdAt).toLocaleDateString()}</p>
-                      </div>
-                      <Button type="button" variant="ghost" size="sm" onClick={() => navigate(`/admin/orders/${order._id}`)}>
-                        View Order Details
-                      </Button>
-                    </div>
-                  ))}
-                </div>
-              </div>
-            )}
           </Card>
 
-          <div className="space-y-6">
-            <Card title="Quick Stats">
-              <div className="space-y-3 text-sm text-gray-600">
-                <div className="flex items-center justify-between"><span>Role</span><span className="font-semibold text-gray-900">{user.role}</span></div>
-                <div className="flex items-center justify-between"><span>Orders</span><span className="font-semibold text-gray-900">{user.orders || 0}</span></div>
-                <div className="flex items-center justify-between"><span>Phone</span><span className="font-semibold text-gray-900">{user.phone}</span></div>
-              </div>
-            </Card>
+          <Card title="Recent orders" bodyClassName="" className="overflow-hidden">
+            <DataTable
+              columns={orderColumns}
+              data={user.recentOrders || []}
+              emptyMessage="No orders yet."
+              keyExtractor={(order: any) => order._id}
+              onRowClick={(order: any) => navigate(`/admin/orders/${order._id}`)}
+            />
+          </Card>
+        </div>
 
-            <Card title="Saved Addresses" icon={MapPin}>
-              {user.addresses && user.addresses.length > 0 ? (
-                <div className="space-y-4">
-                  {user.addresses.map((addr: any, index: number) => (
-                    <div key={addr._id || index} className="p-3.5 rounded-xl border border-slate-100 bg-slate-50/50 text-xs text-slate-650 space-y-1 relative">
-                      {addr.isDefault && (
-                        <span className="absolute top-3 right-3 px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 font-semibold uppercase tracking-wider text-[8px] border border-emerald-100">
-                          Default
-                        </span>
-                      )}
-                      <p className="font-bold text-slate-800 text-sm pr-12">{addr.name}</p>
-                      <p className="font-medium">{addr.phone}</p>
-                      <p className="leading-relaxed">{addr.street}</p>
-                      <p className="font-medium text-slate-700">
-                        {addr.district}, {addr.state} - {addr.zip}
-                      </p>
-                      <p className="text-slate-400 font-semibold uppercase tracking-wider text-[8px]">{addr.country}</p>
+        <div className="space-y-4 sm:space-y-6">
+          <Card title="Details">
+            <DetailList
+              rows={[
+                ['Role', user.role === 'admin' ? 'Admin' : 'Customer'],
+                ['Account', <StatusBadge key="status" status={user.isVerified ? 'Verified' : 'Not verified'} />],
+                ['Phone', user.phone || '—'],
+                ['Orders', user.orders || 0],
+                ['Joined', formatDate(user.createdAt)],
+              ]}
+            />
+          </Card>
+
+          <Card title="Saved addresses" bodyClassName="px-4 sm:px-5 py-1">
+            {user.addresses?.length > 0 ? (
+              <ul className="divide-y divide-slate-100">
+                {user.addresses.map((addr: any, index: number) => (
+                  <li key={addr._id || index} className="py-3 text-sm text-slate-600 space-y-0.5">
+                    <div className="flex items-center gap-2">
+                      <span className="font-medium text-slate-900">{addr.name}</span>
+                      {addr.isDefault && <StatusBadge status="Default" />}
                     </div>
-                  ))}
-                </div>
-              ) : (
-                <p className="text-xs text-slate-400 text-center py-4 font-sans">No saved addresses found.</p>
-              )}
-            </Card>
-          </div>
+                    <p className="text-slate-600">{addr.street}</p>
+                    <p className="text-slate-600">
+                      {addr.district}, {addr.state} {addr.zip}, {addr.country}
+                    </p>
+                    <p className="text-slate-600">{addr.phone}</p>
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              <p className="py-6 text-center text-sm text-slate-500">No saved addresses.</p>
+            )}
+          </Card>
         </div>
       </div>
     </AdminLayout>

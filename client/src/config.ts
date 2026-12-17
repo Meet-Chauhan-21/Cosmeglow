@@ -4,3 +4,6 @@ export const API_BASE_URL = cleanUrl.endsWith('/api') ? cleanUrl : `${cleanUrl}/
 
 /** The official logo that ships with the website (client/public/logo.png) */
 export const DEFAULT_LOGO = '/logo.png';
+
+/** Products with this many units or fewer count as "low stock" (same limit as the server's alerts) */
+export const LOW_STOCK_LIMIT = 10;

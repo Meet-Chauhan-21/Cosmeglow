@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { motion } from 'framer-motion';
+import RequiredMark from '../components/common/RequiredMark';
 
 export const GoogleLoginMock: React.FC = () => {
   const [loadingAccount, setLoadingAccount] = useState<string | null>(null);
@@ -134,7 +135,7 @@ export const GoogleLoginMock: React.FC = () => {
             className="w-full space-y-4"
           >
             <div className="space-y-1">
-              <label className="text-xs font-semibold text-gray-500">Your Full Name</label>
+              <label className="text-xs font-semibold text-gray-500">Your Full Name <RequiredMark /></label>
               <input
                 type="text"
                 placeholder="e.g. Priyesh Patel"
@@ -146,7 +147,7 @@ export const GoogleLoginMock: React.FC = () => {
             </div>
 
             <div className="space-y-1">
-              <label className="text-xs font-semibold text-gray-500">Google Email Address</label>
+              <label className="text-xs font-semibold text-gray-500">Google Email Address <RequiredMark /></label>
               <input
                 type="email"
                 placeholder="your.name@gmail.com"

@@ -92,6 +92,7 @@ app.get('/api/categories', async (req, res) => {
           altText: cat.altText,
           isActive: cat.isActive !== undefined ? Boolean(cat.isActive) : true,
           sortOrder: cat.sortOrder,
+          createdAt: cat.createdAt,
           count: count
         };
       })
